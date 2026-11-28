@@ -28,6 +28,8 @@ export interface PrepQuestion {
   category: string;
   whatToShow: string;
   keywords: string[];
+  /** Human-readable note naming the user detail this question was tailored from, e.g. "Company: Canada Life". Absent for base archetype questions. */
+  tailoredFrom?: string;
 }
 
 export interface Drill {

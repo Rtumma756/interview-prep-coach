@@ -183,8 +183,10 @@ function genericArchetype(input: PlanInput): Archetype {
   };
 }
 
-function buildTimeline(a: Archetype, input: PlanInput): TimelineBlock[] {
+function buildTimeline(a: Archetype, input: PlanInput, questionTotal: number): TimelineBlock[] {
   const p = a.pillars;
+  const firstHalf = Math.ceil(questionTotal / 2);
+  const secondHalf = questionTotal - firstHalf;
   const day =
     input.timing === "Today"
       ? "today"
@@ -224,9 +226,9 @@ function buildTimeline(a: Archetype, input: PlanInput): TimelineBlock[] {
     },
     {
       time: "13:30 – 15:00",
-      block: "Mock round 1 — answer 5 questions",
-      detail: "Answer the first 5 coached questions out loud (or type them below) and score each one. Rewrite any answer under 70.",
-      deliverable: "5 scored answers; rewrites for any under 70.",
+      block: `Mock round 1 — answer the first ${firstHalf} questions`,
+      detail: `Answer the first ${firstHalf} coached questions out loud (or type them below — or speak them with the mic) and score each one. Rewrite any answer under 70.`,
+      deliverable: `${firstHalf} scored answers; rewrites for any under 70.`,
     },
     {
       time: "15:00 – 16:00",
@@ -236,9 +238,9 @@ function buildTimeline(a: Archetype, input: PlanInput): TimelineBlock[] {
     },
     {
       time: "16:00 – 17:00",
-      block: "Mock round 2 — answer the last 5",
+      block: `Mock round 2 — answer the last ${secondHalf}`,
       detail: "Answer the remaining questions. Score them, rewrite the weak ones, and pick your single best story for the opener.",
-      deliverable: "All 10 questions answered and scored; your best story chosen.",
+      deliverable: `All ${questionTotal} questions answered and scored; your best story chosen.`,
     },
     {
       time: "17:00 – 17:30",
@@ -290,6 +292,131 @@ function buildFirst30(a: Archetype, input: PlanInput): First30Week[] {
   ];
 }
 
+// ---- Tailored questions: shaped by the extra details the user typed ----
+// The archetype's 10 questions stay as the base. These extras are built from the
+// company, focus, level and background the user entered, and each one carries a
+// `tailoredFrom` note naming the detail it came from.
+
+function levelTier(level: string): "junior" | "mid" | "senior" {
+  const l = level.toLowerCase();
+  if (l.includes("junior")) return "junior";
+  if (
+    l.includes("senior") ||
+    l.includes("lead") ||
+    l.includes("manager") ||
+    l.includes("director") ||
+    l.includes("executive")
+  )
+    return "senior";
+  return "mid";
+}
+
+function topicKeywords(topic: string): string[] {
+  const words = topic
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2)
+    .slice(0, 4);
+  return [...words, "example", "result", "team"];
+}
+
+export function buildTailoredQuestions(input: PlanInput, archetypeName: string): PrepQuestion[] {
+  const role = input.role.trim();
+  const company = input.company.trim();
+  const tier = levelTier(input.level);
+  const tailored: PrepQuestion[] = [];
+
+  // Company: scenario questions that name the employer.
+  if (company) {
+    tailored.push({
+      id: "t-company-1",
+      text: `Why do you want this ${role} role at ${company} — and what would you bring to it in your first 90 days?`,
+      category: "Motivation",
+      whatToShow: "Genuine interest in this company specifically, plus a concrete first-90-days plan.",
+      keywords: ["company", "role", "90 days", "bring", "impact", "team"],
+      tailoredFrom: `Company: ${company}`,
+    });
+    tailored.push({
+      id: "t-company-2",
+      text: `How would you approach ${role} work at ${company} — what would you learn first, and what would you change first?`,
+      category: "Scenario",
+      whatToShow: "Listening before changing, and a sensible order of operations for a new joiner.",
+      keywords: ["learn", "first", "change", "stakeholders", "listen", "plan"],
+      tailoredFrom: `Company: ${company}`,
+    });
+  }
+
+  // Focus: up to 3 questions drawn from the focus topics the user listed.
+  const topics = (input.focus || "")
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  for (let i = 0; i < topics.length; i++) {
+    const topic = topics[i];
+    tailored.push({
+      id: `t-focus-${i + 1}`,
+      text: `Tell me about a time you handled ${topic} — what was the situation, what did you do, and what was the result?`,
+      category: "Focus",
+      whatToShow: `A real example of ${topic}, with a measurable outcome.`,
+      keywords: topicKeywords(topic),
+      tailoredFrom: `Focus: ${topic}`,
+    });
+  }
+
+  // Level: difficulty and depth shift with seniority.
+  if (tier === "junior") {
+    tailored.push({
+      id: "t-level-1",
+      text: `What are the fundamentals of ${archetypeName.toLowerCase()} work that you would lean on in your first month — and how are you learning them?`,
+      category: "Fundamentals",
+      whatToShow: "Honest grounding in the basics plus a real learning plan.",
+      keywords: ["fundamentals", "learn", "basics", "practice", "mentor", "example"],
+      tailoredFrom: `Level: ${input.level}`,
+    });
+  } else if (tier === "senior") {
+    tailored.push({
+      id: "t-level-1",
+      text: `Tell me about a time you had to make a hard trade-off between speed, quality, and scale — how did you decide, and who did you bring along?`,
+      category: "Leadership",
+      whatToShow: "Trade-off thinking at scale, plus stakeholder management on a hard call.",
+      keywords: ["trade-off", "scale", "stakeholder", "decided", "quality", "speed"],
+      tailoredFrom: `Level: ${input.level}`,
+    });
+    tailored.push({
+      id: "t-level-2",
+      text: `How do you set direction for a team when the goal is unclear — and how do you know you are on the right track?`,
+      category: "Leadership",
+      whatToShow: "Ambiguity tolerance, direction-setting, and honest measures of progress.",
+      keywords: ["direction", "unclear", "team", "measure", "goals", "align"],
+      tailoredFrom: `Level: ${input.level}`,
+    });
+  } else {
+    tailored.push({
+      id: "t-level-1",
+      text: `Tell me about a time you took ownership of something beyond your job description — what did you do, and what changed?`,
+      category: "Ownership",
+      whatToShow: "Initiative and ownership without being asked.",
+      keywords: ["ownership", "initiative", "took", "result", "team", "improved"],
+      tailoredFrom: `Level: ${input.level}`,
+    });
+  }
+
+  // Background: one question that draws on the experience the user described.
+  if (input.background.trim()) {
+    tailored.push({
+      id: "t-background-1",
+      text: `Walk me through a project from your background that best proves you can do this ${role} role — what was your part, and what was the measurable result?`,
+      category: "Experience",
+      whatToShow: "The strongest proof story from your own background, tied to this role.",
+      keywords: ["project", "background", "experience", "result", "role", "delivered"],
+      tailoredFrom: "Your background",
+    });
+  }
+
+  return tailored;
+}
+
 export function generatePlan(input: PlanInput): Plan {
   const matched = matchArchetype(input.role);
   const a = matched ?? genericArchetype(input);
@@ -297,20 +424,21 @@ export function generatePlan(input: PlanInput): Plan {
   const headline = matched
     ? `One-day prep plan for ${input.level} ${a.name}${input.company ? ` — ${input.company}` : ""}`
     : `One-day prep plan for ${input.level} ${input.role}${input.company ? ` — ${input.company}` : ""} (general plan — role not in the library yet)`;
+  const questions = [...a.questions, ...buildTailoredQuestions(input, a.name)];
   return {
     id: `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     createdAt: new Date().toISOString(),
     input,
     archetype: a.name,
     headline,
-    timeline: buildTimeline(a, input),
+    timeline: buildTimeline(a, input, questions.length),
     dayInLife: a.dayInLife,
     pillars: a.pillars,
     concepts: a.concepts,
     tools: a.tools,
     habits: a.habits,
     pitfalls: a.pitfalls,
-    questions: a.questions,
+    questions,
     drills: a.drills,
     cheatSheet: a.cheatSheet,
     first30: buildFirst30(a, input),

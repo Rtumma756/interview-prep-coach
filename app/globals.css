@@ -229,6 +229,34 @@ a {
   letter-spacing: 0.02em;
 }
 
+/* Microphone: pulsing ring while listening */
+.mic-btn.listening {
+  animation: ipc-mic-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ipc-mic-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+  70% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+.pulse-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--ipc-danger);
+  display: inline-block;
+  animation: ipc-dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ipc-dot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.75); }
+}
+
+.badge-tailored {
+  background: var(--ipc-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
 /* Print: only the cheat sheet prints */
 @media print {
   body {
