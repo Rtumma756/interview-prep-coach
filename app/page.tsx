@@ -1,0 +1,1264 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ARCHETYPES } from "../lib/library";
+import { buildDailyDrill, generatePlan, scoreAnswer } from "../lib/generate";
+import type { DailyDrill, Plan, PlanInput, SavedAnswer } from "../lib/types";
+
+const PLANS_KEY = "ipc-plans-v1";
+const ANSWERS_KEY = "ipc-answers-v1";
+const CHECKS_KEY = "ipc-checks-v1";
+const THEME_KEY = "ipc-theme";
+
+const LEVELS = ["Junior", "Mid-level", "Senior", "Lead", "Manager", "Director", "Executive"];
+const TIMINGS = ["Today", "Tomorrow", "In 2–3 days", "Next week"];
+
+const EXTRA_ROLES = [
+  "Engineering Manager",
+  "Data Engineer",
+  "Product Owner",
+  "UX Researcher",
+  "Customer Success Manager",
+  "Operations Manager",
+  "Marketing Manager",
+  "Sales Manager",
+];
+
+const ROLE_SUGGESTIONS = [...ARCHETYPES.map((a) => a.name), ...EXTRA_ROLES];
+
+type Section = "sprint" | "pillars" | "practice" | "cheatsheet";
+type PracticeTab = "questions" | "drills";
+
+const STEPS: { id: string; label: string; sections: Section[] }[] = [
+  { id: "role", label: "Role", sections: [] },
+  { id: "plan", label: "Plan", sections: ["sprint", "pillars"] },
+  { id: "practice", label: "Practice", sections: ["practice"] },
+  { id: "cheatsheet", label: "Cheat sheet", sections: ["cheatsheet"] },
+];
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function fmtDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function fmtClock(totalSeconds: number): string {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/* ---------- SVG visuals (no animation libraries) ---------- */
+
+function ProgressRing({ value, total, size = 76 }: { value: number; total: number; size?: number }) {
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  const pct = total === 0 ? 0 : value / total;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 72 72"
+      role="img"
+      aria-label={`${Math.round(pct * 100)} percent of the sprint complete`}
+    >
+      <circle cx="36" cy="36" r={r} fill="none" stroke="var(--ipc-border)" strokeWidth="7" />
+      <circle
+        cx="36"
+        cy="36"
+        r={r}
+        fill="none"
+        stroke="var(--ipc-accent)"
+        strokeWidth="7"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={c * (1 - pct)}
+        transform="rotate(-90 36 36)"
+        style={{ transition: "stroke-dashoffset 0.6s ease" }}
+      />
+      <text x="36" y="41" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--ipc-text)">
+        {Math.round(pct * 100)}%
+      </text>
+    </svg>
+  );
+}
+
+function ScoreGauge({ score }: { score: number }) {
+  const R = 50;
+  const LEN = Math.PI * R;
+  const offset = LEN * (1 - score / 100);
+  const color =
+    score >= 85 ? "#1d4ed8" : score >= 70 ? "#0d9488" : score >= 50 ? "#d97706" : "#dc2626";
+  const label =
+    score >= 85
+      ? "Interview-ready"
+      : score >= 70
+        ? "Strong"
+        : score >= 50
+          ? "Getting there"
+          : "Needs work";
+  return (
+    <div className="text-center">
+      <svg
+        width="150"
+        height="88"
+        viewBox="0 0 120 70"
+        role="img"
+        aria-label={`Score ${score} out of 100 — ${label}`}
+      >
+        <path
+          d="M 10 65 A 50 50 0 0 1 110 65"
+          fill="none"
+          stroke="var(--ipc-border)"
+          strokeWidth="10"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 10 65 A 50 50 0 0 1 110 65"
+          fill="none"
+          stroke={color}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={LEN}
+          strokeDashoffset={offset}
+          style={{ transition: "stroke-dashoffset 0.8s ease" }}
+        />
+        <text x="60" y="60" textAnchor="middle" fontSize="22" fontWeight="800" fill="var(--ipc-text)">
+          {score}
+        </text>
+      </svg>
+      <div className="fw-bold" style={{ color }}>
+        {label}
+      </div>
+      <div className="text-muted small">out of 100</div>
+    </div>
+  );
+}
+
+function StepFlow({
+  currentStep,
+  planOpen,
+  onJump,
+}: {
+  currentStep: string;
+  planOpen: boolean;
+  onJump: (stepId: string) => void;
+}) {
+  const order = ["role", "plan", "practice", "cheatsheet"];
+  const currentIdx = order.indexOf(currentStep);
+  return (
+    <div className="d-flex align-items-center gap-2 gap-md-3 flex-wrap" role="list" aria-label="Prep steps">
+      {STEPS.map((s, i) => {
+        const state = i < currentIdx ? "done" : i === currentIdx ? "current" : "todo";
+        const clickable = planOpen && i > 0;
+        return (
+          <div key={s.id} className="d-flex align-items-center gap-2" role="listitem">
+            <button
+              type="button"
+              className={`step-item d-flex align-items-center gap-2 ${state}`}
+              disabled={!clickable}
+              onClick={() => onJump(s.id)}
+              aria-current={state === "current" ? "step" : undefined}
+            >
+              <span className="step-dot">{state === "done" ? "✓" : i + 1}</span>
+              <span className="step-label">{s.label}</span>
+            </button>
+            {i < STEPS.length - 1 && <span className="text-muted d-none d-md-inline">›</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- Main app ---------- */
+
+export default function Home() {
+  const [loaded, setLoaded] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [answers, setAnswers] = useState<Record<string, Record<string, SavedAnswer>>>({});
+  const [checks, setChecks] = useState<Record<string, boolean[]>>({});
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>("sprint");
+  const [practiceTab, setPracticeTab] = useState<PracticeTab>("questions");
+  const [qIndex, setQIndex] = useState(0);
+  const [openPillar, setOpenPillar] = useState<number | null>(0);
+  const [search, setSearch] = useState("");
+  const [timers, setTimers] = useState<Record<string, { left: number; running: boolean }>>({});
+  const [form, setForm] = useState<PlanInput>({
+    role: "",
+    level: "Senior",
+    timing: "Tomorrow",
+    company: "",
+    background: "",
+    focus: "",
+  });
+  const [formError, setFormError] = useState("");
+
+  // Hydrate from localStorage (client only) + detect theme.
+  useEffect(() => {
+    setPlans(load<Plan[]>(PLANS_KEY, []));
+    setAnswers(load(ANSWERS_KEY, {}));
+    setChecks(load(CHECKS_KEY, {}));
+    const stored = localStorage.getItem(THEME_KEY);
+    const isDark =
+      stored === "dark" ||
+      (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    setTheme(isDark ? "dark" : "light");
+    setLoaded(true);
+  }, []);
+
+  // Persist.
+  useEffect(() => {
+    if (loaded) localStorage.setItem(PLANS_KEY, JSON.stringify(plans));
+  }, [plans, loaded]);
+  useEffect(() => {
+    if (loaded) localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
+  }, [answers, loaded]);
+  useEffect(() => {
+    if (loaded) localStorage.setItem(CHECKS_KEY, JSON.stringify(checks));
+  }, [checks, loaded]);
+
+  // Drill countdown ticker.
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTimers((prev) => {
+        let changed = false;
+        const next: typeof prev = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v.running && v.left > 0) {
+            next[k] = { left: v.left - 1, running: v.left - 1 > 0 };
+            changed = true;
+          } else {
+            next[k] = v;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const openPlan = useMemo(
+    () => plans.find((p) => p.id === openPlanId) ?? null,
+    [plans, openPlanId],
+  );
+  const latestPlan = useMemo(
+    () => [...plans].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0] ?? null,
+    [plans],
+  );
+  const dailyDrill: DailyDrill = useMemo(
+    () => buildDailyDrill(latestPlan),
+    [latestPlan],
+  );
+
+  const filteredPlans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const sorted = [...plans].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    if (!q) return sorted;
+    return sorted.filter((p) =>
+      `${p.input.role} ${p.input.company} ${p.archetype} ${p.input.level}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [plans, search]);
+
+  const currentStep = !openPlan
+    ? "role"
+    : section === "sprint" || section === "pillars"
+      ? "plan"
+      : section === "practice"
+        ? "practice"
+        : "cheatsheet";
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.setAttribute("data-bs-theme", next);
+    localStorage.setItem(THEME_KEY, next);
+  }
+
+  function handleGenerate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.role.trim()) {
+      setFormError("Type in the role first — e.g. Program Manager.");
+      return;
+    }
+    setFormError("");
+    const plan = generatePlan({ ...form, role: form.role.trim() });
+    setPlans((prev) => [plan, ...prev]);
+    setOpenPlanId(plan.id);
+    setSection("sprint");
+    setQIndex(0);
+    setOpenPillar(0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleDeletePlan(id: string) {
+    setPlans((prev) => prev.filter((p) => p.id !== id));
+    if (openPlanId === id) setOpenPlanId(null);
+  }
+
+  function handleJump(stepId: string) {
+    if (!openPlan) return;
+    if (stepId === "plan") setSection("sprint");
+    else if (stepId === "practice") setSection("practice");
+    else if (stepId === "cheatsheet") setSection("cheatsheet");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function toggleCheck(planId: string, idx: number) {
+    setChecks((prev) => {
+      const arr = [...(prev[planId] ?? [])];
+      arr[idx] = !arr[idx];
+      return { ...prev, [planId]: arr };
+    });
+  }
+
+  function setAnswerText(planId: string, qId: string, text: string) {
+    setAnswers((prev) => ({
+      ...prev,
+      [planId]: {
+        ...(prev[planId] ?? {}),
+        [qId]: { text, score: (prev[planId]?.[qId]?.score ?? null) },
+      },
+    }));
+  }
+
+  function handleScore(plan: Plan, qId: string) {
+    const q = plan.questions.find((x) => x.id === qId);
+    const text = answers[plan.id]?.[qId]?.text ?? "";
+    if (!q || text.trim().length < 5) return;
+    const result = scoreAnswer(text, q, plan.archetype);
+    setAnswers((prev) => ({
+      ...prev,
+      [plan.id]: {
+        ...(prev[plan.id] ?? {}),
+        [qId]: { text, score: result },
+      },
+    }));
+  }
+
+  function timerKey(planId: string, drillIdx: number) {
+    return `${planId}-${drillIdx}`;
+  }
+
+  function startTimer(planId: string, drillIdx: number, minutes: number) {
+    const key = timerKey(planId, drillIdx);
+    setTimers((prev) => {
+      const cur = prev[key];
+      if (cur && cur.left > 0) return { ...prev, [key]: { ...cur, running: true } };
+      return { ...prev, [key]: { left: minutes * 60, running: true } };
+    });
+  }
+
+  function pauseTimer(planId: string, drillIdx: number) {
+    const key = timerKey(planId, drillIdx);
+    setTimers((prev) =>
+      prev[key] ? { ...prev, [key]: { ...prev[key], running: false } } : prev,
+    );
+  }
+
+  function resetTimer(planId: string, drillIdx: number, minutes: number) {
+    const key = timerKey(planId, drillIdx);
+    setTimers((prev) => ({ ...prev, [key]: { left: minutes * 60, running: false } }));
+  }
+
+  if (!loaded) {
+    return (
+      <main className="container py-5">
+        <p className="text-muted">Loading your prep coach…</p>
+      </main>
+    );
+  }
+
+  const openLatestDrill = () => {
+    if (!latestPlan) return;
+    const idx = latestPlan.questions.findIndex((q) => q.text === dailyDrill.question);
+    setOpenPlanId(latestPlan.id);
+    setSection("practice");
+    setPracticeTab("questions");
+    setQIndex(idx >= 0 ? idx : 0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  return (
+    <div>
+      <nav
+        className="navbar sticky-top no-print"
+        style={{ background: "var(--ipc-surface)", borderBottom: "1px solid var(--ipc-border)" }}
+      >
+        <div className="container d-flex justify-content-between align-items-center">
+          <span className="navbar-brand mb-0">Interview Prep Coach</span>
+          <div className="d-flex gap-2 align-items-center">
+            {openPlan && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                onClick={() => setOpenPlanId(null)}
+              >
+                All plans
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              onClick={toggleTheme}
+              aria-label="Toggle dark mode"
+            >
+              {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <main className="container py-4">
+        <div className="mb-4 no-print">
+          <StepFlow currentStep={currentStep} planOpen={!!openPlan} onJump={handleJump} />
+        </div>
+
+        {openPlan ? (
+          <PlanView
+            plan={openPlan}
+            section={section}
+            setSection={setSection}
+            practiceTab={practiceTab}
+            setPracticeTab={setPracticeTab}
+            qIndex={qIndex}
+            setQIndex={setQIndex}
+            openPillar={openPillar}
+            setOpenPillar={setOpenPillar}
+            answers={answers}
+            setAnswerText={setAnswerText}
+            handleScore={handleScore}
+            checks={checks}
+            toggleCheck={toggleCheck}
+            timers={timers}
+            startTimer={startTimer}
+            pauseTimer={pauseTimer}
+            resetTimer={resetTimer}
+            onBack={() => setOpenPlanId(null)}
+          />
+        ) : (
+          <>
+            <section className="hero p-4 p-md-5 mb-4">
+              <h1>Get ready for any role — in one day.</h1>
+              <p className="lead mb-3">
+                Key in the role and get a curated prep plan: an hour-blocked sprint, the work
+                pillars, coached questions with instant scoring, hands-on drills, and a cheat
+                sheet for the morning of the interview.
+              </p>
+              <div className="d-flex gap-2 flex-wrap">
+                <span className="badge bg-light text-dark">12 role guides built in</span>
+                <span className="badge bg-light text-dark">10 coached questions per plan</span>
+                <span className="badge bg-light text-dark">No account · No AI API · Free</span>
+              </div>
+            </section>
+
+            <div className="row g-4">
+              <div className="col-lg-7">
+                <div className="card p-4">
+                  <h2 className="section-title h4">Build your plan</h2>
+                  <p className="text-muted small">
+                    Takes about 30 seconds. Your plan saves in this browser — no account needed.
+                  </p>
+                  <form onSubmit={handleGenerate}>
+                    <div className="mb-3">
+                      <label htmlFor="role" className="form-label fw-semibold">
+                        Role you are interviewing for *
+                      </label>
+                      <input
+                        id="role"
+                        className="form-control form-control-lg"
+                        list="role-suggestions"
+                        value={form.role}
+                        onChange={(e) => setForm({ ...form, role: e.target.value })}
+                        placeholder="e.g. Program Manager"
+                        autoComplete="off"
+                      />
+                      <datalist id="role-suggestions">
+                        {ROLE_SUGGESTIONS.map((r) => (
+                          <option key={r} value={r} />
+                        ))}
+                      </datalist>
+                      <div className="d-flex flex-wrap gap-1 mt-2">
+                        {ROLE_SUGGESTIONS.slice(0, 8).map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            className="btn btn-sm btn-outline-primary suggestion-chip"
+                            onClick={() => setForm({ ...form, role: r })}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="row g-3 mb-3">
+                      <div className="col-sm-6">
+                        <label htmlFor="level" className="form-label fw-semibold">
+                          Level
+                        </label>
+                        <select
+                          id="level"
+                          className="form-select"
+                          value={form.level}
+                          onChange={(e) => setForm({ ...form, level: e.target.value })}
+                        >
+                          {LEVELS.map((l) => (
+                            <option key={l} value={l}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-sm-6">
+                        <label htmlFor="timing" className="form-label fw-semibold">
+                          When is the interview?
+                        </label>
+                        <select
+                          id="timing"
+                          className="form-select"
+                          value={form.timing}
+                          onChange={(e) => setForm({ ...form, timing: e.target.value })}
+                        >
+                          {TIMINGS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="mb-3">
+                      <label htmlFor="company" className="form-label fw-semibold">
+                        Company <span className="text-muted fw-normal">(optional)</span>
+                      </label>
+                      <input
+                        id="company"
+                        className="form-control"
+                        value={form.company}
+                        onChange={(e) => setForm({ ...form, company: e.target.value })}
+                        placeholder="e.g. Canada Life"
+                      />
+                    </div>
+                    <div className="mb-3">
+                      <label htmlFor="background" className="form-label fw-semibold">
+                        Your background <span className="text-muted fw-normal">(optional)</span>
+                      </label>
+                      <textarea
+                        id="background"
+                        className="form-control"
+                        rows={2}
+                        value={form.background}
+                        onChange={(e) => setForm({ ...form, background: e.target.value })}
+                        placeholder="e.g. 10 years in IT delivery, PMP, led a $5M migration"
+                      />
+                    </div>
+                    <div className="mb-3">
+                      <label htmlFor="focus" className="form-label fw-semibold">
+                        What to focus on <span className="text-muted fw-normal">(optional)</span>
+                      </label>
+                      <input
+                        id="focus"
+                        className="form-control"
+                        value={form.focus}
+                        onChange={(e) => setForm({ ...form, focus: e.target.value })}
+                        placeholder="e.g. stakeholder management, metrics, agile delivery"
+                      />
+                    </div>
+                    {formError && (
+                      <div className="alert alert-warning py-2" role="alert">
+                        {formError}
+                      </div>
+                    )}
+                    <button type="submit" className="btn btn-primary btn-lg w-100">
+                      Build my one-day plan
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              <div className="col-lg-5">
+                <div className="card drill-card p-4 mb-4">
+                  <div className="d-flex justify-content-between align-items-start">
+                    <h2 className="section-title h5 mb-1">Daily Drill</h2>
+                    <span className="badge badge-soft">{dailyDrill.date}</span>
+                  </div>
+                  <p className="text-muted small mb-2">
+                    Fresh every morning
+                    {latestPlan ? ` · tuned to your ${latestPlan.input.role} plan` : ""}.
+                  </p>
+                  <p className="fw-semibold mb-1">{dailyDrill.question}</p>
+                  <p className="text-muted small mb-3">{dailyDrill.category}</p>
+                  <div className="alert alert-info mb-3" role="note">
+                    <strong>{dailyDrill.tipKind}:</strong> {dailyDrill.tip}
+                  </div>
+                  {latestPlan ? (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={openLatestDrill}>
+                      Practice this question
+                    </button>
+                  ) : (
+                    <p className="text-muted small mb-0">
+                      Build a plan and the drill tunes itself to your role.
+                    </p>
+                  )}
+                </div>
+
+                <div className="card p-4">
+                  <h2 className="section-title h5">How it works</h2>
+                  <ol className="mb-0 ps-3">
+                    <li className="mb-2">
+                      <strong>Role:</strong> tell us the role, level, and timing.
+                    </li>
+                    <li className="mb-2">
+                      <strong>Plan:</strong> get your hour-blocked sprint and the work pillars.
+                    </li>
+                    <li className="mb-2">
+                      <strong>Practice:</strong> answer questions one at a time and get scored
+                      instantly, then run the hands-on drills.
+                    </li>
+                    <li>
+                      <strong>Cheat sheet:</strong> print the one-pager and your first-30-days
+                      plan for interview morning.
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <section className="mt-5">
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h2 className="section-title h4 mb-0">
+                  Your saved plans{" "}
+                  {plans.length > 0 && (
+                    <span className="text-muted fs-6">({filteredPlans.length})</span>
+                  )}
+                </h2>
+                {plans.length > 0 && (
+                  <input
+                    className="form-control"
+                    style={{ maxWidth: 280 }}
+                    placeholder="Search role or company…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Search saved plans"
+                  />
+                )}
+              </div>
+              {plans.length === 0 ? (
+                <div className="card p-4 text-center">
+                  <p className="h5">No plans yet — your first one takes 30 seconds.</p>
+                  <p className="text-muted mb-0">
+                    Pick a role above and we will build your day: sprint, pillars, questions,
+                    drills, and cheat sheet.
+                  </p>
+                </div>
+              ) : filteredPlans.length === 0 ? (
+                <div className="card p-4 text-center">
+                  <p className="mb-0 text-muted">
+                    No plans match “{search}”. Try a different role or company.
+                  </p>
+                </div>
+              ) : (
+                <div className="row g-3">
+                  {filteredPlans.map((p) => {
+                    const scored = Object.values(answers[p.id] ?? {}).filter(
+                      (a) => a.score,
+                    ).length;
+                    const done = (checks[p.id] ?? []).filter(Boolean).length;
+                    return (
+                      <div className="col-md-6 col-lg-4" key={p.id}>
+                        <div className="card p-3 h-100">
+                          <div className="d-flex justify-content-between align-items-start gap-2">
+                            <span className="badge badge-soft">{p.archetype}</span>
+                            <span className="text-muted small">{fmtDate(p.createdAt)}</span>
+                          </div>
+                          <h3 className="h5 mt-2 mb-1">
+                            {p.input.level} {p.input.role}
+                          </h3>
+                          <p className="text-muted small mb-2">
+                            {p.input.company || "No company set"} · Interview{" "}
+                            {p.input.timing.toLowerCase()}
+                          </p>
+                          <p className="small mb-3">
+                            {scored} of 10 questions scored · {done} of {p.timeline.length}{" "}
+                            sprint blocks done
+                          </p>
+                          <div className="d-flex gap-2 mt-auto">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => {
+                                setOpenPlanId(p.id);
+                                setSection("sprint");
+                                setQIndex(0);
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                            >
+                              Open plan
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger btn-sm"
+                              onClick={() => handleDeletePlan(p.id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+
+      <footer className="container pb-5">
+        <p className="footer-note">
+          Built-in role library — no AI API, no account, no data leaves your browser. Plans and
+          answers save in localStorage on this device. A prep coach, not a guarantee — and not
+          advice for any specific employer.
+        </p>
+      </footer>
+    </div>
+  );
+}
+
+/* ---------- Plan view ---------- */
+
+interface PlanViewProps {
+  plan: Plan;
+  section: Section;
+  setSection: (s: Section) => void;
+  practiceTab: PracticeTab;
+  setPracticeTab: (t: PracticeTab) => void;
+  qIndex: number;
+  setQIndex: (n: number) => void;
+  openPillar: number | null;
+  setOpenPillar: (n: number | null) => void;
+  answers: Record<string, Record<string, SavedAnswer>>;
+  setAnswerText: (planId: string, qId: string, text: string) => void;
+  handleScore: (plan: Plan, qId: string) => void;
+  checks: Record<string, boolean[]>;
+  toggleCheck: (planId: string, idx: number) => void;
+  timers: Record<string, { left: number; running: boolean }>;
+  startTimer: (planId: string, drillIdx: number, minutes: number) => void;
+  pauseTimer: (planId: string, drillIdx: number) => void;
+  resetTimer: (planId: string, drillIdx: number, minutes: number) => void;
+  onBack: () => void;
+}
+
+function PlanView(props: PlanViewProps) {
+  const { plan, section, setSection } = props;
+  const doneBlocks = (props.checks[plan.id] ?? []).filter(Boolean).length;
+  const totalBlocks = plan.timeline.length;
+  const scoredCount = Object.values(props.answers[plan.id] ?? {}).filter((a) => a.score).length;
+
+  const navItems: { id: Section; label: string; hint: string }[] = [
+    { id: "sprint", label: "Sprint", hint: `${doneBlocks}/${totalBlocks} blocks` },
+    { id: "pillars", label: "Pillars", hint: `${plan.pillars.length} pillars` },
+    { id: "practice", label: "Practice", hint: `${scoredCount}/10 scored` },
+    { id: "cheatsheet", label: "Cheat sheet", hint: "Print-ready" },
+  ];
+
+  return (
+    <div className="fade-in">
+      <button type="button" className="btn btn-link ps-0 no-print" onClick={props.onBack}>
+        ← All plans
+      </button>
+      <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+          <h1 className="section-title h3 mb-1">{plan.headline}</h1>
+          <p className="text-muted mb-0">{plan.archetype} · Interview {plan.input.timing}</p>
+        </div>
+        <div className="d-flex gap-2 flex-wrap">
+          <span className="badge badge-soft">{plan.input.level}</span>
+          {plan.input.company && <span className="badge badge-soft">{plan.input.company}</span>}
+          <span className="badge badge-soft">{fmtDate(plan.createdAt)}</span>
+        </div>
+      </div>
+
+      <div className="btn-group flex-wrap mb-4 no-print" role="group" aria-label="Plan sections">
+        {navItems.map((n) => (
+          <button
+            key={n.id}
+            type="button"
+            className={`btn btn-outline-primary tab-btn ${section === n.id ? "active" : ""}`}
+            onClick={() => setSection(n.id)}
+          >
+            {n.label} <span className="small opacity-75">· {n.hint}</span>
+          </button>
+        ))}
+      </div>
+
+      {section === "sprint" && (
+        <div className="fade-in">
+          <div className="card p-4 mb-4">
+            <div className="d-flex align-items-center gap-4 flex-wrap">
+              <ProgressRing value={doneBlocks} total={totalBlocks} />
+              <div className="flex-grow-1" style={{ minWidth: 220 }}>
+                <h2 className="section-title h5 mb-1">Your one-day sprint</h2>
+                <p className="text-muted mb-2">
+                  {doneBlocks} of {totalBlocks} blocks done. Check each block off as you finish
+                  it — your progress saves automatically.
+                </p>
+                <div
+                  className="progress"
+                  role="progressbar"
+                  aria-valuenow={doneBlocks}
+                  aria-valuemin={0}
+                  aria-valuemax={totalBlocks}
+                  aria-label="Sprint progress"
+                >
+                  <div
+                    className="progress-bar"
+                    style={{
+                      width: `${totalBlocks ? (doneBlocks / totalBlocks) * 100 : 0}%`,
+                      transition: "width 0.5s ease",
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card p-3 mb-4">
+            {plan.timeline.map((b, i) => {
+              const done = !!props.checks[plan.id]?.[i];
+              return (
+                <div
+                  key={i}
+                  className={`checklist-item d-flex gap-3 p-3 ${done ? "done" : ""}`}
+                  onClick={() => props.toggleCheck(plan.id, i)}
+                  role="checkbox"
+                  aria-checked={done}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      props.toggleCheck(plan.id, i);
+                    }
+                  }}
+                >
+                  <input
+                    className="form-check-input mt-1 flex-shrink-0"
+                    type="checkbox"
+                    checked={done}
+                    onChange={() => props.toggleCheck(plan.id, i)}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`Mark block ${i + 1} done`}
+                  />
+                  <div>
+                    <div className="d-flex flex-wrap gap-2 align-items-baseline">
+                      <span className="badge badge-soft">{b.time}</span>
+                      <strong className="checklist-label">{b.block}</strong>
+                    </div>
+                    <p className="mb-1 small">{b.detail}</p>
+                    <p className="mb-0 small text-muted">
+                      <strong>Done looks like:</strong> {b.deliverable}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="card p-4">
+            <h2 className="section-title h5">A day in the life of this role</h2>
+            <ul className="mb-0">
+              {plan.dayInLife.map((d, i) => (
+                <li key={i} className="mb-1">
+                  {d}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {section === "pillars" && (
+        <div className="fade-in">
+          <div className="mb-4">
+            {plan.pillars.map((p, i) => {
+              const open = props.openPillar === i;
+              return (
+                <div key={i} className="card pillar-card p-3 mb-3">
+                  <button
+                    type="button"
+                    className="btn btn-link text-start text-decoration-none p-0 w-100 d-flex justify-content-between align-items-center gap-2"
+                    onClick={() => props.setOpenPillar(open ? null : i)}
+                    aria-expanded={open}
+                  >
+                    <span className="fw-bold" style={{ color: "var(--ipc-text)" }}>
+                      {i + 1}. {p.name}
+                    </span>
+                    <span className="text-muted flex-shrink-0">{open ? "−" : "+"}</span>
+                  </button>
+                  <div className={`expandable ${open ? "open" : ""}`}>
+                    <div>
+                      <div className="pt-3">
+                        <p className="mb-2">
+                          <strong>What it is:</strong> {p.what}
+                        </p>
+                        <p className="mb-2">
+                          <strong>How experts do it:</strong> {p.expert}
+                        </p>
+                        <p className="mb-2">
+                          <strong>How to talk about it:</strong> {p.talk}
+                        </p>
+                        <p className="mb-0">
+                          <strong>Common mistakes:</strong>
+                        </p>
+                        <ul className="mb-0">
+                          {p.mistakes.map((m, j) => (
+                            <li key={j}>{m}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="card p-4 mb-4">
+            <h2 className="section-title h5">Must-know concepts</h2>
+            <div className="row g-3">
+              {plan.concepts.map((c, i) => (
+                <div key={i} className="col-md-6">
+                  <p className="mb-0">
+                    <strong>{c.term}:</strong> {c.plain}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card p-4 mb-4">
+            <h2 className="section-title h5">Tools they will expect you to know</h2>
+            <div className="d-flex flex-wrap gap-2">
+              {plan.tools.map((t, i) => (
+                <span key={i} className="badge badge-soft fs-6">
+                  {t}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="row g-4">
+            <div className="col-md-6">
+              <div className="card p-4 h-100">
+                <h2 className="section-title h5">Expert habits</h2>
+                <ul className="mb-0">
+                  {plan.habits.map((h, i) => (
+                    <li key={i} className="mb-1">
+                      {h}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="col-md-6">
+              <div className="card p-4 h-100">
+                <h2 className="section-title h5">Pitfalls to avoid</h2>
+                <ul className="mb-0">
+                  {plan.pitfalls.map((p, i) => (
+                    <li key={i} className="mb-1">
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {section === "practice" && <PracticeSection {...props} />}
+
+      {section === "cheatsheet" && <CheatSheetSection plan={plan} />}
+    </div>
+  );
+}
+
+/* ---------- Practice: one question at a time + drills ---------- */
+
+function PracticeSection(props: PlanViewProps) {
+  const { plan } = props;
+  const q = plan.questions[props.qIndex];
+  const saved = props.answers[plan.id]?.[q.id];
+  const answerText = saved?.text ?? "";
+  const scored = scoredCountFor(props.answers, plan.id);
+  const wordCount = answerText.trim() ? answerText.trim().split(/\s+/).length : 0;
+
+  return (
+    <div className="fade-in">
+      <div className="btn-group mb-4 no-print" role="group" aria-label="Practice mode">
+        <button
+          type="button"
+          className={`btn btn-outline-primary tab-btn ${props.practiceTab === "questions" ? "active" : ""}`}
+          onClick={() => props.setPracticeTab("questions")}
+        >
+          Coached questions ({scored}/10 scored)
+        </button>
+        <button
+          type="button"
+          className={`btn btn-outline-primary tab-btn ${props.practiceTab === "drills" ? "active" : ""}`}
+          onClick={() => props.setPracticeTab("drills")}
+        >
+          Hands-on drills ({plan.drills.length})
+        </button>
+      </div>
+
+      {props.practiceTab === "questions" && (
+        <>
+          <div className="d-flex flex-wrap gap-2 mb-3 no-print" role="group" aria-label="Jump to a question">
+            {plan.questions.map((qq, i) => {
+              const s = props.answers[plan.id]?.[qq.id]?.score;
+              return (
+                <button
+                  key={qq.id}
+                  type="button"
+                  className={`q-dot ${i === props.qIndex ? "current" : ""} ${s ? "scored" : ""}`}
+                  onClick={() => props.setQIndex(i)}
+                  aria-label={`Question ${i + 1}${s ? `, scored ${s.score}` : ""}`}
+                >
+                  {i + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="card p-4 mb-3">
+            <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+              <span className="badge badge-soft">{q.category}</span>
+              <span className="text-muted small">
+                Question {props.qIndex + 1} of {plan.questions.length}
+              </span>
+            </div>
+            <h2 className="section-title h4 mt-2">{q.text}</h2>
+            <p className="text-muted">
+              <strong>What to show:</strong> {q.whatToShow}
+            </p>
+            <label htmlFor="answer" className="form-label fw-semibold">
+              Your answer
+            </label>
+            <textarea
+              id="answer"
+              className="form-control"
+              rows={6}
+              value={answerText}
+              onChange={(e) => props.setAnswerText(plan.id, q.id, e.target.value)}
+              placeholder="Type your answer as you would say it — a real example, with a number if you can."
+            />
+            <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
+              <span className="text-muted small">{wordCount} words</span>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={answerText.trim().length < 5}
+                onClick={() => props.handleScore(plan, q.id)}
+              >
+                Score my answer
+              </button>
+            </div>
+          </div>
+
+          <div className={`expandable ${saved?.score ? "open" : ""}`}>
+            <div>
+              {saved?.score && (
+                <div className="card p-4 mb-3 fade-in">
+                  <div className="row g-4 align-items-center">
+                    <div className="col-md-4">
+                      <ScoreGauge score={saved.score.score} />
+                    </div>
+                    <div className="col-md-8">
+                      <h3 className="section-title h5">What worked</h3>
+                      <ul className="mb-3">
+                        {saved.score.strengths.map((s, i) => (
+                          <li key={i}>{s}</li>
+                        ))}
+                      </ul>
+                      <h3 className="section-title h5">What to improve</h3>
+                      <ul className="mb-3">
+                        {saved.score.gaps.map((g, i) => (
+                          <li key={i}>{g}</li>
+                        ))}
+                      </ul>
+                      <h3 className="section-title h5">A stronger rewrite</h3>
+                      <p className="mb-0">{saved.score.rewrite}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="d-flex justify-content-between no-print">
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={props.qIndex === 0}
+              onClick={() => props.setQIndex(props.qIndex - 1)}
+            >
+              ← Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={props.qIndex === plan.questions.length - 1}
+              onClick={() => props.setQIndex(props.qIndex + 1)}
+            >
+              Next →
+            </button>
+          </div>
+        </>
+      )}
+
+      {props.practiceTab === "drills" && (
+        <div className="row g-3">
+          {plan.drills.map((d, i) => {
+            const key = `${plan.id}-${i}`;
+            const t = props.timers[key];
+            const left = t ? t.left : d.minutes * 60;
+            const running = !!t?.running;
+            const finished = !!t && t.left === 0;
+            return (
+              <div key={i} className="col-md-6">
+                <div className="card drill-card p-4 h-100">
+                  <div className="d-flex justify-content-between align-items-start gap-2">
+                    <h3 className="section-title h5 mb-1">{d.title}</h3>
+                    <span className="badge badge-soft flex-shrink-0">{d.minutes} min</span>
+                  </div>
+                  <p className="mb-2">{d.task}</p>
+                  <p className="text-muted small mb-3">
+                    <strong>Deliverable:</strong> {d.deliverable}
+                  </p>
+                  <div className="d-flex align-items-center gap-3 mt-auto flex-wrap">
+                    <span className="timer-display" aria-label="Drill timer">
+                      {fmtClock(left)}
+                    </span>
+                    <div className="d-flex gap-2">
+                      {running ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-warning"
+                          onClick={() => props.pauseTimer(plan.id, i)}
+                        >
+                          Pause
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => props.startTimer(plan.id, i, d.minutes)}
+                        >
+                          {t && left < d.minutes * 60 ? "Resume" : "Start timer"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => props.resetTimer(plan.id, i, d.minutes)}
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                  {finished && (
+                    <div className="alert alert-success mt-3 mb-0 py-2" role="status">
+                      Time&apos;s up — nice work. Talk through your deliverable out loud once.
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function scoredCountFor(
+  answers: Record<string, Record<string, SavedAnswer>>,
+  planId: string,
+): number {
+  return Object.values(answers[planId] ?? {}).filter((a) => a.score).length;
+}
+
+/* ---------- Cheat sheet: print-friendly ---------- */
+
+function CheatSheetSection({ plan }: { plan: Plan }) {
+  return (
+    <div className="fade-in">
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+        <p className="text-muted mb-0">
+          Print this one-pager for interview morning — or save it as a PDF.
+        </p>
+        <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+          Print cheat sheet
+        </button>
+      </div>
+
+      <div className="cheat-sheet-print">
+        <div className="card p-4 mb-4">
+          <h2 className="section-title h4">
+            Cheat sheet — {plan.input.level} {plan.input.role}
+            {plan.input.company ? ` · ${plan.input.company}` : ""}
+          </h2>
+          <p className="text-muted small mb-3">
+            Interview {plan.input.timing} · {plan.archetype}
+          </p>
+          <ol className="mb-0">
+            {plan.cheatSheet.map((c, i) => (
+              <li key={i} className="mb-2">
+                {c}
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="card p-4">
+          <h2 className="section-title h4">Your first 30 days</h2>
+          {plan.first30.map((w, i) => (
+            <div key={i} className="mb-3">
+              <h3 className="h5 mb-1">{w.week}</h3>
+              <p className="text-muted mb-1">{w.focus}</p>
+              <ul className="mb-0">
+                {w.actions.map((a, j) => (
+                  <li key={j}>{a}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <hr />
+          <p className="mb-0 small text-muted">
+            Must-know tools: {plan.tools.join(" · ")}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

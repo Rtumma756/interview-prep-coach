@@ -1,0 +1,433 @@
+// Interview Prep Coach — plan generation, answer scoring, daily drill.
+// Client-side, rule-based only. No AI API, no network calls.
+
+import { ARCHETYPES, type Archetype } from "./library";
+import type {
+  AnswerScore,
+  DailyDrill,
+  First30Week,
+  Plan,
+  PlanInput,
+  PrepQuestion,
+  TimelineBlock,
+} from "./types";
+
+export function matchArchetype(role: string): Archetype | null {
+  const r = ` ${role.toLowerCase().trim()} `;
+  for (const a of ARCHETYPES) {
+    if (a.match.some((m) => r.includes(m))) return a;
+  }
+  return null;
+}
+
+function genericArchetype(input: PlanInput): Archetype {
+  const role = input.role.trim();
+  const focusWords = (input.focus || "")
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return {
+    name: role,
+    match: [],
+    tagline: `A ${role} role — ownership, stakeholders, delivery, and measurable results.`,
+    dayInLife: [
+      "Morning: check priorities, messages, and what is due today.",
+      "Core work: the main deliverables of the role, with focus time protected.",
+      "Meetings with stakeholders and teammates: align, decide, unblock.",
+      "Afternoon: deep work on the highest-value task.",
+      "Review progress against goals; update plans and stakeholders.",
+      "End of day: capture decisions, prepare tomorrow's top 3.",
+    ],
+    pillars: [
+      {
+        name: "Ownership and scope",
+        what: `Owning the outcomes of the ${role} role end to end.`,
+        expert: "Experts define what success looks like, own the result, and make the scope explicit.",
+        talk: `Describe a piece of work you owned end to end as a ${role} — the scope, your decisions, and the result.`,
+        mistakes: ["Waiting to be told what to do", "Owning the tasks but not the outcome", "Scope that nobody wrote down"],
+      },
+      {
+        name: "Stakeholders and communication",
+        what: "Keeping the right people informed, aligned, and bought in.",
+        expert: "Experts map who cares, communicate in each audience's language, and surface bad news early.",
+        talk: "Tell the story of a stakeholder you brought along on a hard decision.",
+        mistakes: ["Surprising stakeholders with bad news", "One generic update for every audience", "Avoiding the hard conversation"],
+      },
+      {
+        name: "Delivery and execution",
+        what: "Turning plans into finished work, on time and to standard.",
+        expert: "Experts break work down, track what matters, unblock fast, and finish properly.",
+        talk: "Walk through a delivery you are proud of — how you planned it and what you shipped.",
+        mistakes: ["Starting everything, finishing nothing", "No plan, just effort", "Hiding slippage until it is too late"],
+      },
+      {
+        name: "Measurement and improvement",
+        what: "Knowing whether the work worked — and getting better at it.",
+        expert: "Experts pick a few honest measures, review them regularly, and change what is not working.",
+        talk: "Name a measure you improved and how you did it.",
+        mistakes: ["Measuring activity instead of outcomes", "Never reviewing what happened", "Repeating the same mistake twice"],
+      },
+    ],
+    concepts: [
+      { term: "Stakeholders", plain: "The people affected by, or able to affect, your work." },
+      { term: "Prioritisation", plain: "Choosing what matters most when everything cannot be done." },
+      { term: "Trade-off", plain: "What you give up when you choose one thing over another." },
+      { term: "KPIs", plain: "The few numbers that tell you whether the work is working." },
+      { term: "Feedback loop", plain: "Getting information back fast so you can correct course." },
+      { term: "Risk", plain: "Something that could go wrong — and how likely and costly it is." },
+      { term: "Scope", plain: "What is included — and just as important, what is not." },
+      { term: "Retrospective", plain: "A regular look back: what to keep, stop, and start." },
+    ],
+    tools: focusWords.length > 0 ? focusWords.slice(0, 8) : ["Spreadsheets", "Email and calendar", "Project tracker (Jira / Asana)", "Docs and slides", "Chat (Slack / Teams)", "Dashboards"],
+    habits: [
+      "Start the day with the top 3 priorities, not the inbox.",
+      "Write decisions down the day they are made.",
+      "Surface bad news early, with options.",
+      "Review your measures every week and act on them.",
+      "Ask for feedback before you need it.",
+    ],
+    pitfalls: [
+      "Saying yes to everything.",
+      "Activity without outcomes.",
+      "Surprising stakeholders.",
+      "No measure of success.",
+      "Repeating mistakes instead of reviewing them.",
+    ],
+    questions: [
+      {
+        id: "g1",
+        text: `Tell me about your experience as a ${role}.`,
+        category: "Experience",
+        whatToShow: "Relevant experience, scope, and results.",
+        keywords: ["experience", "role", "responsibilities", "delivered", "results", "team"],
+      },
+      {
+        id: "g2",
+        text: "Tell me about a challenging project you handled.",
+        category: "Experience",
+        whatToShow: "How you handle difficulty, with a concrete result.",
+        keywords: ["challenge", "problem", "solution", "result", "team", "overcame"],
+      },
+      {
+        id: "g3",
+        text: "How do you prioritise when everything is urgent?",
+        category: "Prioritisation",
+        whatToShow: "A repeatable way of choosing, not gut feel.",
+        keywords: ["prioritise", "impact", "urgent", "trade-off", "stakeholder", "deadline"],
+      },
+      {
+        id: "g4",
+        text: "Describe a time you worked with a difficult stakeholder.",
+        category: "Stakeholders",
+        whatToShow: "Listening, communication, and a resolution.",
+        keywords: ["stakeholder", "listen", "communicate", "align", "resolve", "expectations"],
+      },
+      {
+        id: "g5",
+        text: "Tell me about a mistake you made at work and what you learned.",
+        category: "Judgement",
+        whatToShow: "Honesty and a real lesson applied afterwards.",
+        keywords: ["mistake", "learned", "wrong", "fixed", "changed", "responsibility"],
+      },
+      {
+        id: "g6",
+        text: "How do you measure whether your work is successful?",
+        category: "Measurement",
+        whatToShow: "A measure tied to an outcome, not activity.",
+        keywords: ["measure", "metric", "kpi", "outcome", "result", "track"],
+      },
+      {
+        id: "g7",
+        text: "Describe a time you had to learn something quickly.",
+        category: "Learning",
+        whatToShow: "How you learn under pressure.",
+        keywords: ["learned", "quickly", "research", "mentor", "practice", "applied"],
+      },
+      {
+        id: "g8",
+        text: "How do you handle conflict in a team?",
+        category: "Teamwork",
+        whatToShow: "Facts first, a decision, and follow-through.",
+        keywords: ["conflict", "listen", "facilitate", "resolve", "team", "decision"],
+      },
+      {
+        id: "g9",
+        text: `What interests you about this ${role} role at ${input.company || "our company"}?`,
+        category: "Motivation",
+        whatToShow: "Genuine interest tied to the role and the company.",
+        keywords: ["interested", "role", "company", "mission", "growth", "impact"],
+      },
+      {
+        id: "g10",
+        text: "What would you do in your first 30 days?",
+        category: "Onboarding",
+        whatToShow: "Listen, learn, map, then add value.",
+        keywords: ["listen", "learn", "stakeholders", "quick win", "plan", "goals"],
+      },
+    ],
+    drills: [
+      { title: "Ownership story", task: `Write out one piece of work you owned end to end as a ${role}: scope, your decisions, the result with a number.`, minutes: 30, deliverable: "A 2-minute ownership story." },
+      { title: "Prioritisation sprint", task: "List 8 things competing for your time this week. Rank them by impact, and write the 'no' for the bottom 3.", minutes: 25, deliverable: "A ranked list with a written 'no'." },
+      { title: "Stakeholder map", task: "Map the stakeholders for your next big task: who cares, what they need, and how you will keep each one informed.", minutes: 25, deliverable: "A stakeholder map with a comms plan." },
+    ],
+    cheatSheet: [
+      "Every story: Situation → Task → Action → Result, with one number.",
+      "Name the trade-off in every prioritisation answer.",
+      "Listen first, then decide — and say what you decided.",
+      "Surface bad news early, with options.",
+      "Measure outcomes, not activity.",
+      "Prepare 2–3 questions to ask them about the role and the team.",
+      "Know why this role, why this company, why now.",
+      "Ask them: what does success look like in 90 days?",
+    ],
+  };
+}
+
+function buildTimeline(a: Archetype, input: PlanInput): TimelineBlock[] {
+  const p = a.pillars;
+  const day =
+    input.timing === "Today"
+      ? "today"
+      : input.timing === "Tomorrow"
+        ? "tomorrow"
+        : "on interview day";
+  return [
+    {
+      time: "08:00 – 09:00",
+      block: "Role teardown",
+      detail: `Read the job description for the ${input.role} role${input.company ? ` at ${input.company}` : ""} line by line. Map every requirement to one of the pillars below and note your best proof story for each.`,
+      deliverable: "A mapped job description with one proof story per requirement.",
+    },
+    {
+      time: "09:00 – 10:30",
+      block: `Pillar deep dive: ${p[0].name} + ${p[1].name}`,
+      detail: `Study both pillars. For each, write your own example in STAR form (Situation → Task → Action → Result) with one number.`,
+      deliverable: "2 STAR stories, each with a number.",
+    },
+    {
+      time: "10:30 – 11:00",
+      block: "Break + Drill 1",
+      detail: `Step away for 10 minutes, then run drill 1: ${a.drills[0].title}.`,
+      deliverable: a.drills[0].deliverable,
+    },
+    {
+      time: "11:00 – 12:30",
+      block: `Pillar deep dive: ${p[2].name} + ${p[3].name}`,
+      detail: "Same as the morning dive: one STAR story per pillar, plus the must-know concepts that belong to each.",
+      deliverable: "2 more STAR stories + concepts you can explain out loud.",
+    },
+    {
+      time: "12:30 – 13:30",
+      block: "Lunch + company research",
+      detail: `Research ${input.company || "the company"}: what they do, recent news, the team, and the interviewers if named. Write 3 questions to ask them.`,
+      deliverable: "3 smart questions to ask the interviewers.",
+    },
+    {
+      time: "13:30 – 15:00",
+      block: "Mock round 1 — answer 5 questions",
+      detail: "Answer the first 5 coached questions out loud (or type them below) and score each one. Rewrite any answer under 70.",
+      deliverable: "5 scored answers; rewrites for any under 70.",
+    },
+    {
+      time: "15:00 – 16:00",
+      block: "Hands-on drills",
+      detail: `Run drills 2 and 3: ${a.drills[1].title} and ${a.drills[2].title}. These simulate the real work — talk through them as if the interviewer is watching.`,
+      deliverable: "Both drill outputs, ready to talk through.",
+    },
+    {
+      time: "16:00 – 17:00",
+      block: "Mock round 2 — answer the last 5",
+      detail: "Answer the remaining questions. Score them, rewrite the weak ones, and pick your single best story for the opener.",
+      deliverable: "All 10 questions answered and scored; your best story chosen.",
+    },
+    {
+      time: "17:00 – 17:30",
+      block: "Cheat sheet + first-30-days story",
+      detail: "Read the cheat sheet out loud once. Then write your first-30-days answer as a 60-second story for the interview.",
+      deliverable: "A 60-second first-30-days answer.",
+    },
+    {
+      time: "17:30 – 18:00",
+      block: `Rest + logistics for ${day}`,
+      detail: "Stop studying. Lay out what you need, check the route or link, set an alarm, and rest. A fresh brain beats one more hour of cramming.",
+      deliverable: "Logistics sorted; brain rested.",
+    },
+  ];
+}
+
+function buildFirst30(a: Archetype, input: PlanInput): First30Week[] {
+  return [
+    {
+      week: "Days 1–7 — Listen and map",
+      focus: "Learn how the team really works before changing anything.",
+      actions: [
+        `Meet your manager, your team, and your key stakeholders for the ${input.role} role.`,
+        "Learn the tools, the rituals, and where the real information lives.",
+        "Read the docs, the backlog, and the last few retros or reviews.",
+        "Write down what you observe — questions, risks, and quick wins — but change nothing yet.",
+      ],
+    },
+    {
+      week: "Days 8–14 — Deliver a quick win",
+      focus: "Pick one small, visible improvement and ship it.",
+      actions: [
+        "Choose a quick win from your first-week notes — small, safe, and visible.",
+        `Apply your strongest pillar (${a.pillars[0].name}) to a real piece of work.`,
+        "Ask for feedback on your first deliverable — and act on it.",
+        "Start building your stakeholder map: who needs what, and how often.",
+      ],
+    },
+    {
+      week: "Days 15–30 — Own an outcome",
+      focus: "Take ownership of a real outcome and set the rhythm for the next quarter.",
+      actions: [
+        "Take ownership of one outcome, with a measure you report on.",
+        "Propose one improvement to how the team works — with evidence, not opinion.",
+        "Agree 90-day goals with your manager, in writing.",
+        "Share a short written summary of what you learned in month one.",
+      ],
+    },
+  ];
+}
+
+export function generatePlan(input: PlanInput): Plan {
+  const matched = matchArchetype(input.role);
+  const a = matched ?? genericArchetype(input);
+  const focus = (input.focus || "").trim();
+  const headline = matched
+    ? `One-day prep plan for ${input.level} ${a.name}${input.company ? ` — ${input.company}` : ""}`
+    : `One-day prep plan for ${input.level} ${input.role}${input.company ? ` — ${input.company}` : ""} (general plan — role not in the library yet)`;
+  return {
+    id: `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: new Date().toISOString(),
+    input,
+    archetype: a.name,
+    headline,
+    timeline: buildTimeline(a, input),
+    dayInLife: a.dayInLife,
+    pillars: a.pillars,
+    concepts: a.concepts,
+    tools: a.tools,
+    habits: a.habits,
+    pitfalls: a.pitfalls,
+    questions: a.questions,
+    drills: a.drills,
+    cheatSheet: a.cheatSheet,
+    first30: buildFirst30(a, input),
+  };
+}
+
+// ---- Answer scoring: keyword / coverage rubric, 0–100 ----
+
+const STRUCTURE_MARKERS = [
+  "situation", "task", "action", "result", "first", "then", "finally",
+  "because", "so i", "we decided", "outcome", "impact", "after that",
+  "initially", "in the end", "step",
+];
+const METRIC_WORDS = [
+  "increased", "decreased", "reduced", "grew", "cut", "saved", "improved",
+  "faster", "revenue", "cost", "conversion", "retention", "users", "customers",
+];
+const HAS_NUMBER = /(\d+\s?%|\$\s?\d|\d+\s?(x|times|days|weeks|months|people|users|customers)|\b\d{2,}\b)/i;
+
+export function scoreAnswer(
+  answer: string,
+  question: PrepQuestion,
+  archetypeName: string,
+): AnswerScore {
+  const text = answer.trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const wordCount = words.length;
+  const lower = ` ${text.toLowerCase()} `;
+
+  // Structure (0–25): STAR-ish markers + length that allows structure.
+  const structHits = STRUCTURE_MARKERS.filter((m) => lower.includes(m)).length;
+  let structure = Math.min(25, structHits * 5);
+  if (wordCount >= 80) structure = Math.min(25, structure + 5);
+
+  // Specifics (0–25): concrete detail — enough words, named things.
+  let specifics = 0;
+  if (wordCount >= 40) specifics = 10;
+  if (wordCount >= 80) specifics = 18;
+  if (wordCount >= 120) specifics = 25;
+  if (wordCount < 20) specifics = 0;
+
+  // Metrics (0–25): numbers and outcome language.
+  let metrics = 0;
+  if (HAS_NUMBER.test(text)) metrics += 15;
+  const metricHits = METRIC_WORDS.filter((m) => lower.includes(m)).length;
+  metrics += Math.min(10, metricHits * 3);
+
+  // Role language (0–25): question keywords + archetype signal words.
+  const kwHits = question.keywords.filter((k) => lower.includes(k.toLowerCase())).length;
+  let language = Math.min(25, Math.round((kwHits / question.keywords.length) * 25));
+  if (wordCount < 15) language = Math.min(language, 8);
+
+  const score = Math.max(0, Math.min(100, structure + specifics + metrics + language));
+
+  const strengths: string[] = [];
+  const gaps: string[] = [];
+  if (structure >= 18) strengths.push("Clear structure — easy to follow.");
+  else gaps.push("Add structure: walk through Situation → Task → Action → Result.");
+  if (specifics >= 18) strengths.push("Good detail — a real example, not generalities.");
+  else if (wordCount < 40) gaps.push("Too short to be convincing — add a concrete example with context.");
+  else gaps.push("Add more concrete detail — who, where, what exactly happened.");
+  if (metrics >= 15) strengths.push("You backed it with numbers or a measurable outcome.");
+  else gaps.push("No number in the answer — add one outcome: %, time, money, or people.");
+  if (language >= 18) strengths.push("Strong role language — sounds like a practitioner.");
+  else gaps.push(`Use more of the role's language: ${question.keywords.slice(0, 3).join(", ")}.`);
+
+  const rewrite =
+    score >= 85
+      ? "Strong answer. Keep it as is — just rehearse it out loud once so it lands in under 2 minutes."
+      : `Try this shape: "Situation: [one line of context]. Task: [what was yours to do]. Action: [the 2–3 steps you took — use ${question.keywords.slice(0, 3).join(", ")}]. Result: [one number — what changed]." Then add the line: "What I would do differently next time is…" — interviewers love that.`;
+
+  return { score, strengths, gaps, rewrite, wordCount };
+}
+
+// ---- Daily drill: deterministic per date, tuned to the latest plan ----
+
+export function dayOfYear(d: Date): number {
+  const start = new Date(d.getFullYear(), 0, 0);
+  return Math.floor((d.getTime() - start.getTime()) / 86400000);
+}
+
+export function buildDailyDrill(latestPlan: Plan | null, today = new Date()): DailyDrill {
+  const date = today.toISOString().slice(0, 10);
+  const doy = dayOfYear(today);
+  if (!latestPlan) {
+    const genericTips = [
+      "Every interview answer should follow Situation → Task → Action → Result, with one number.",
+      "Prepare 2–3 questions to ask the interviewer — it is half the interview.",
+      "Rehearse your best story out loud once today. Written answers feel different spoken.",
+    ];
+    const genericQs = [
+      "Tell me about yourself — in 90 seconds, ending on why this role.",
+      "Tell me about a challenge you overcame at work.",
+      "Why this role, why this company, why now?",
+    ];
+    return {
+      date,
+      planRole: "General",
+      question: genericQs[doy % genericQs.length],
+      category: "Warm-up",
+      tip: genericTips[doy % genericTips.length],
+      tipKind: "Expert habit",
+    };
+  }
+  const qs: PrepQuestion[] = latestPlan.questions;
+  const q = qs[doy % qs.length];
+  const tips = [
+    ...latestPlan.habits.map((h) => ({ text: h, kind: "Expert habit" })),
+    ...latestPlan.pitfalls.map((p) => ({ text: `Avoid this: ${p}`, kind: "Pitfall to avoid" })),
+  ];
+  const tip = tips[(doy * 7) % tips.length];
+  return {
+    date,
+    planRole: latestPlan.input.role,
+    question: q.text,
+    category: q.category,
+    tip: tip.text,
+    tipKind: tip.kind,
+  };
+}

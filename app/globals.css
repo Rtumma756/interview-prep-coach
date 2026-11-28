@@ -1,0 +1,257 @@
+/* Interview Prep Coach — theme-aware styles.
+   Light/dark via Bootstrap's data-bs-theme on <html> (manual toggle + prefers-color-scheme default).
+   No heavy animation libraries: Bootstrap + custom SVG + CSS transitions only. */
+
+:root,
+[data-bs-theme="light"] {
+  --ipc-bg: #f6f7f9;
+  --ipc-surface: #ffffff;
+  --ipc-surface-2: #eef2ff;
+  --ipc-text: #1f2937;
+  --ipc-muted: #6b7280;
+  --ipc-border: #e5e7eb;
+  --ipc-primary: #1d4ed8;
+  --ipc-primary-dark: #1e40af;
+  --ipc-accent: #0d9488;
+  --ipc-warn: #d97706;
+  --ipc-danger: #dc2626;
+  --ipc-hero-from: #1d4ed8;
+  --ipc-hero-to: #0d9488;
+}
+
+[data-bs-theme="dark"] {
+  --ipc-bg: #0f172a;
+  --ipc-surface: #1e293b;
+  --ipc-surface-2: #1e3a5f;
+  --ipc-text: #e2e8f0;
+  --ipc-muted: #94a3b8;
+  --ipc-border: #334155;
+  --ipc-primary: #60a5fa;
+  --ipc-primary-dark: #93c5fd;
+  --ipc-accent: #2dd4bf;
+  --ipc-warn: #fbbf24;
+  --ipc-danger: #f87171;
+  --ipc-hero-from: #1e40af;
+  --ipc-hero-to: #0f766e;
+}
+
+body {
+  background: var(--ipc-bg);
+  color: var(--ipc-text);
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+a {
+  color: var(--ipc-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ipc-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.card {
+  background: var(--ipc-surface);
+  border: 1px solid var(--ipc-border);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.navbar-brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.hero {
+  background: linear-gradient(135deg, var(--ipc-hero-from) 0%, var(--ipc-hero-to) 100%);
+  color: #fff;
+  border-radius: 1rem;
+}
+
+.hero h1 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.section-title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.badge-soft {
+  background: var(--ipc-surface-2);
+  color: var(--ipc-primary);
+  font-weight: 600;
+}
+
+.pillar-card {
+  border-left: 4px solid var(--ipc-primary);
+}
+
+.drill-card {
+  border-left: 4px solid var(--ipc-accent);
+}
+
+/* Smooth expand/collapse (grid-rows trick — no JS height measuring) */
+.expandable {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s ease;
+}
+.expandable.open {
+  grid-template-rows: 1fr;
+}
+.expandable > div {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.fade-in {
+  animation: ipc-fade 0.35s ease both;
+}
+@keyframes ipc-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Checklist */
+.checklist-item {
+  cursor: pointer;
+  border-radius: 0.5rem;
+  transition: background-color 0.2s ease;
+}
+.checklist-item:hover {
+  background: var(--ipc-surface-2);
+}
+.checklist-item.done .checklist-label {
+  text-decoration: line-through;
+  color: var(--ipc-muted);
+}
+
+/* Step flow */
+.step-dot {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.875rem;
+  background: var(--ipc-surface-2);
+  color: var(--ipc-muted);
+  border: 2px solid var(--ipc-border);
+  flex-shrink: 0;
+  transition: all 0.25s ease;
+}
+.step-item.current .step-dot {
+  background: var(--ipc-primary);
+  border-color: var(--ipc-primary);
+  color: #fff;
+}
+.step-item.done .step-dot {
+  background: var(--ipc-accent);
+  border-color: var(--ipc-accent);
+  color: #fff;
+}
+.step-item {
+  background: none;
+  border: none;
+  color: var(--ipc-text);
+  padding: 0;
+}
+.step-item:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+.step-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.step-item.current .step-label {
+  color: var(--ipc-primary);
+}
+
+/* Question dots */
+.q-dot {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 2px solid var(--ipc-border);
+  background: var(--ipc-surface);
+  color: var(--ipc-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0;
+  transition: all 0.2s ease;
+}
+.q-dot:hover {
+  border-color: var(--ipc-primary);
+  color: var(--ipc-primary);
+}
+.q-dot.current {
+  background: var(--ipc-primary);
+  border-color: var(--ipc-primary);
+  color: #fff;
+}
+.q-dot.scored {
+  background: var(--ipc-accent);
+  border-color: var(--ipc-accent);
+  color: #fff;
+}
+.q-dot.scored.current {
+  background: var(--ipc-primary);
+  border-color: var(--ipc-primary);
+}
+
+/* Score gauge + progress ring transitions live on the SVG attrs (inline style) */
+
+.suggestion-chip {
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.suggestion-chip:hover {
+  background: var(--ipc-primary);
+  color: #fff;
+  border-color: var(--ipc-primary);
+}
+
+.footer-note {
+  color: var(--ipc-muted);
+  font-size: 0.875rem;
+}
+
+.timer-display {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: 0.02em;
+}
+
+/* Print: only the cheat sheet prints */
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .cheat-sheet-print,
+  .cheat-sheet-print * {
+    visibility: visible;
+  }
+  .cheat-sheet-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+  .cheat-sheet-print .card {
+    border: 1px solid #999;
+    box-shadow: none;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
