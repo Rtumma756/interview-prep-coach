@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ARCHETYPES } from "../lib/library";
-import { buildClearSheet, buildDailyDrill, buildFollowUps, generatePlan, PASS_SCORE, areaRatingLabel, readinessVerdict, scoreAnswer } from "../lib/generate";
+import { buildClearSheet, buildDailyDrill, buildFollowUps, generatePlan, PASS_SCORE, areaRatingLabel, aspectCounts, aspectFor, managerCheckFor, readinessVerdict, scoreAnswer } from "../lib/generate";
+import { detectDomain } from "../lib/domains";
 import { buildExamples } from "../lib/examples";
 import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
 import VoiceInput from "../components/VoiceInput";
@@ -1276,6 +1277,9 @@ function QuestionCard(props: QuestionCardProps) {
       <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
         <span className="d-flex gap-2 flex-wrap">
           <span className="badge badge-soft">{q.category}</span>
+          <span className="badge text-bg-primary" title={`Practice angle: ${aspectFor(q)}`}>
+            {aspectFor(q)}
+          </span>
           {q.followUpFor && (
             <span className="badge text-bg-info" title={props.followUpOf ? `Follows up ${props.followUpOf}` : "Follow-up question"}>
               Follow-up{props.followUpOf ? ` · ${props.followUpOf}` : ""}
@@ -1314,6 +1318,9 @@ function QuestionCard(props: QuestionCardProps) {
       {ttsNote && <p className="text-muted small mb-2">{ttsNote}</p>}
       <p className="text-muted">
         <strong>What to show:</strong> {q.whatToShow}
+      </p>
+      <p className="text-muted">
+        <strong>What the hiring manager is checking:</strong> {managerCheckFor(q)}
       </p>
       <label htmlFor={`answer-${q.id}`} className="form-label fw-semibold">
         Your answer
@@ -1494,6 +1501,13 @@ function PracticeView(props: PracticeViewProps) {
   const safeIndex = Math.min(props.qIndex, Math.max(0, total - 1));
   const q = questions[safeIndex];
   const scored = scoredCountForList(props.answers, plan.id, questions);
+  // Technical domain for this plan (stored at generation; re-detected for
+  // plans saved before domains existed).
+  const domainLabel =
+    plan.domain ?? detectDomain(plan.input.role, plan.input.focus)?.label ?? null;
+  // Question mix across the seven angles — every angle is listed with its
+  // count, so the candidate can see at a glance that all angles are covered.
+  const mix = aspectCounts(questions);
 
   // Full list is the default — answer any question in any order, free-flow.
   const [listView, setListView] = useState(true);
@@ -1564,8 +1578,11 @@ function PracticeView(props: PracticeViewProps) {
 
   // Focus next: weakest areas first — each names its weakest question and
   // the one thing to fix (its first gap), or its first unanswered question.
+  // Unpractised ANGLES are gaps too: an angle with zero answered questions
+  // is listed first as "not yet practised", so the candidate can see which
+  // angle is still open.
   const focusNext = useMemo(() => {
-    return areas
+    const areaEntries = areas
       .filter((a) => a.avg === null || a.avg < PASS_SCORE)
       .map((a) => {
         const inArea = questions.filter((qq) => qq.category === a.cat);
@@ -1589,6 +1606,33 @@ function PracticeView(props: PracticeViewProps) {
           fix: weakest?.s?.gaps?.[0] ?? "Not attempted yet — start with this one.",
         };
       });
+    const targeted = new Set(areaEntries.map((e) => e.weakestQ.id));
+    const angleEntries = aspectCounts(questions)
+      .filter((m) => {
+        const answeredInAspect = questions.filter(
+          (qq) =>
+            aspectFor(qq) === m.aspect &&
+            props.answers[plan.id]?.[qq.id]?.score,
+        ).length;
+        return answeredInAspect === 0;
+      })
+      .map((m) => {
+        const first = questions.find((qq) => aspectFor(qq) === m.aspect);
+        if (!first || targeted.has(first.id)) return null;
+        return {
+          area: {
+            cat: `${m.aspect} angle`,
+            total: m.count,
+            answered: 0,
+            avg: null as number | null,
+          },
+          weakestQ: first,
+          weakestIndex: questions.indexOf(first),
+          fix: "Not yet practised — this angle is still open. Start with this one.",
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return [...angleEntries, ...areaEntries];
   }, [areas, questions, plan.id, props.answers]);
 
   // Average of the questions scored so far (list-view progress line).
@@ -1693,10 +1737,20 @@ function PracticeView(props: PracticeViewProps) {
         </div>
         <div className="d-flex gap-2 flex-wrap">
           <span className="badge badge-soft">{plan.input.level}</span>
+          {domainLabel && <span className="badge text-bg-primary">Domain: {domainLabel}</span>}
           {plan.input.company && <span className="badge badge-soft">{plan.input.company}</span>}
           <span className="badge badge-soft">{fmtDate(plan.createdAt)}</span>
         </div>
       </div>
+      <p className="text-muted small mb-0 mt-2">
+        Question mix — {mix.map((m) => `${m.aspect} ${m.count}`).join(" · ")}
+        {!domainLabel && (
+          <>
+            {" · "}No stack detected — add it to the Focus field (e.g. .NET, Java) for
+            stack-specific questions.
+          </>
+        )}
+      </p>
 
       {/* Interview readiness */}
       <div className="card p-4 mb-3 mt-3">

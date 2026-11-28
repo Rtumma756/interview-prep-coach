@@ -2,8 +2,18 @@
 // Client-side, rule-based only. No AI API, no network calls.
 
 import { ARCHETYPES, type Archetype } from "./library";
+import { DEPTH_BANK } from "./depth";
+import {
+  bankByLabel,
+  buildDomainQuestions,
+  detectDomain,
+  levelTier,
+  type DomainBank,
+} from "./domains";
+import { ASPECTS } from "./types";
 import type {
   AnswerScore,
+  Aspect,
   ClearSheet,
   DailyDrill,
   First30Week,
@@ -293,23 +303,300 @@ function buildFirst30(a: Archetype, input: PlanInput): First30Week[] {
   ];
 }
 
-// ---- Tailored questions: shaped by the extra details the user typed ----
-// The archetype's 10 questions stay as the base. These extras are built from the
-// company, focus, level and background the user entered, and each one carries a
-// `tailoredFrom` note naming the detail it came from.
+// ---- Aspects: the seven angles every plan must cover ----
+// A question's angle is its explicit `aspect` when set; otherwise it is
+// inferred from its category. The mix summary lists every angle with its
+// count, and `ensureAllAngles` fills any angle that is still empty.
 
-function levelTier(level: string): "junior" | "mid" | "senior" {
-  const l = level.toLowerCase();
-  if (l.includes("junior")) return "junior";
-  if (
-    l.includes("senior") ||
-    l.includes("lead") ||
-    l.includes("manager") ||
-    l.includes("director") ||
-    l.includes("executive")
-  )
-    return "senior";
-  return "mid";
+const CATEGORY_ASPECT: Record<string, Aspect> = {
+  Technical: "Technical",
+  SQL: "Technical",
+  Testing: "Technical",
+  "Code quality": "Technical",
+  Automation: "Technical",
+  Security: "Technical",
+  Reliability: "Technical",
+  Observability: "Technical",
+  Deployment: "Technical",
+  Modelling: "Technical",
+  Data: "Technical",
+  Analysis: "Technical",
+  Concepts: "Technical",
+  Metrics: "Technical",
+  Measurement: "Technical",
+  Evaluation: "Technical",
+  Reporting: "Technical",
+  Visualisation: "Technical",
+  Craft: "Technical",
+  Diagnosis: "Technical",
+  Quality: "Technical",
+  Fundamentals: "Technical",
+  "C# language": "Technical",
+  "ASP.NET Core": "Technical",
+  "Entity Framework": "Technical",
+  "SQL & databases": "Technical",
+  "Web APIs": "Technical",
+  "Design patterns": "Technical",
+  "CI/CD": "Technical",
+  "Java / Spring": "Technical",
+  Python: "Technical",
+  React: "Technical",
+  "Data modelling": "Technical",
+  "Data engineering": "Technical",
+  "Containers & cloud": "Technical",
+  Monitoring: "Technical",
+  "Test automation": "Technical",
+  "Test strategy": "Technical",
+  Experience: "Experience",
+  Portfolio: "Experience",
+  Learning: "Experience",
+  Closeout: "Experience",
+  Ownership: "Experience",
+  Focus: "Experience",
+  Design: "Design",
+  "System design": "Design",
+  Prioritisation: "Design",
+  Planning: "Design",
+  Execution: "Design",
+  Forecasting: "Design",
+  Requirements: "Design",
+  Process: "Design",
+  Discovery: "Design",
+  "Product sense": "Design",
+  Governance: "Design",
+  Risk: "Design",
+  Dependencies: "Design",
+  Budget: "Design",
+  Benefits: "Design",
+  Impact: "Design",
+  Exploration: "Design",
+  Flow: "Design",
+  Debugging: "Real-time",
+  Incidents: "Real-time",
+  Impediments: "Real-time",
+  Scenario: "Scenario",
+  Judgement: "Situational",
+  Leadership: "Situational",
+  Change: "Situational",
+  Delivery: "Situational",
+  Stakeholders: "Behavioural",
+  Collaboration: "Behavioural",
+  Teamwork: "Behavioural",
+  Team: "Behavioural",
+  Communication: "Behavioural",
+  Facilitation: "Behavioural",
+  Coaching: "Behavioural",
+  Motivation: "Behavioural",
+  Onboarding: "Behavioural",
+  Growth: "Behavioural",
+  Storytelling: "Behavioural",
+};
+
+/** Which of the seven angles a question covers. */
+export function aspectFor(q: PrepQuestion): Aspect {
+  return q.aspect ?? CATEGORY_ASPECT[q.category] ?? "Behavioural";
+}
+
+/** Count of questions per angle, in the fixed angle order. */
+export function aspectCounts(questions: PrepQuestion[]): { aspect: Aspect; count: number }[] {
+  const counts = new Map<Aspect, number>(ASPECTS.map((a) => [a, 0]));
+  for (const q of questions) {
+    const a = aspectFor(q);
+    counts.set(a, (counts.get(a) ?? 0) + 1);
+  }
+  return ASPECTS.map((aspect) => ({ aspect, count: counts.get(aspect) ?? 0 }));
+}
+
+// ---- Hiring-manager lens: what the interviewer is really checking ----
+// Bank and depth questions carry a hand-written line. Everything else
+// (library questions, tailored questions, follow-ups) falls back to a
+// category-level line, so every question shows one.
+
+const MANAGER_CHECK_BY_CATEGORY: Record<string, string> = {
+  Experience: "Whether you've actually done this yourself, at real scale — or are describing someone else's work.",
+  Prioritisation: "Whether you decide with a repeatable frame and numbers, or by gut feel and who shouts loudest.",
+  Stakeholders: "Whether you can bring people along on a hard call — or just report what happened afterwards.",
+  Metrics: "Whether you pick honest measures and read them straight, or hide behind numbers that always go up.",
+  Discovery: "Whether you learn from real users before building, or build on opinions and hope.",
+  Judgement: "Whether you own mistakes, learn from them, and change what you do next.",
+  Collaboration: "Whether you make the team better — or just protect your own work.",
+  "Product sense": "Whether you think from the user's problem to the solution, with a way to measure it.",
+  Governance: "Whether you run a rhythm that keeps a program honest, or paperwork nobody reads.",
+  Risk: "Whether you see risks early and act on them, or discover them when they hurt.",
+  Change: "Whether you can bring people through change — or just announce it.",
+  Benefits: "Whether you track the value a program was supposed to deliver, not just the dates.",
+  Dependencies: "Whether you map and manage dependencies before they bite.",
+  Planning: "Whether your plan is built from real estimates, or from the date someone wanted.",
+  Execution: "Whether you finish things properly — or start everything and close nothing.",
+  Budget: "Whether you understand the money and can explain it plainly to people who don't.",
+  Team: "Whether you lead people, not just tasks — and notice when someone is struggling.",
+  Closeout: "Whether you land the ending properly: handover, lessons, and a clean close.",
+  Analysis: "Whether you decompose a problem to its real driver, or stop at the first plausible answer.",
+  SQL: "Whether you can write SQL that is correct and fast — or just SQL that runs.",
+  Quality: "Whether you check the data before you trust it.",
+  Storytelling: "Whether you can make analysis land with people who don't live in the data.",
+  Visualisation: "Whether your charts answer the question, or just look impressive.",
+  Concepts: "Whether you actually understand the idea — or just know the term.",
+  Modelling: "Whether your model reflects how the business really works, with assumptions you can defend.",
+  Data: "Whether you think about where data comes from and whether it can be trusted.",
+  Evaluation: "Whether you can judge an investment with honest numbers — or just pick the one you like.",
+  Deployment: "Whether you can get a model or a system live safely — and keep it healthy.",
+  Communication: "Whether you can make complex work simple for the people who need to act on it.",
+  "Problem solving": "Whether you break a hard problem down and work it through — or guess.",
+  Technical: "Whether you know the craft deeply enough to do it under pressure — or just know the terms.",
+  "System design": "Whether you can design for the real constraints — scale, failure, trade-offs — not just the happy path.",
+  Debugging: "Whether you find the real cause with evidence, or fix the symptom and ship it.",
+  Testing: "Whether you test the things that actually break — and think about the failure modes.",
+  "Code quality": "Whether you write code others can read, change, and trust.",
+  Learning: "Whether you learn fast and deliberately when you don't know something.",
+  Motivation: "Whether you want this role for a real reason — or just any job.",
+  Onboarding: "Whether you listen and learn first, or charge in changing things on day one.",
+  Fundamentals: "Whether your grounding in the basics is solid enough to build on.",
+  Growth: "Whether you grow deliberately — or just accumulate years.",
+  Ownership: "Whether you take responsibility without being asked.",
+  Leadership: "Whether you can set direction when the goal is unclear — and bring people with you.",
+  Scenario: "Whether you can work through a real situation — or only answer textbook questions.",
+  Focus: "Whether you have a real example for this, with a measurable outcome.",
+  "Test automation": "Whether your automation earns trust — fast, stable, and owned — or just adds noise.",
+  "Test strategy": "Whether you test by risk and value, or try to test everything and finish nothing.",
+  "C# language": "Whether you know the language deeply — or just write code that compiles.",
+  "ASP.NET Core": "Whether you understand the framework's pipeline and lifetimes — or copy config and hope.",
+  "Entity Framework": "Whether you understand what your ORM actually does to the database.",
+  "SQL & databases": "Whether you can make data fast and correct at real scale.",
+  "Web APIs": "Whether you design APIs other teams can live with.",
+  "Design patterns": "Whether you pick the right pattern for the problem — or force your favourite one.",
+  "CI/CD": "Whether your pipeline catches problems early — or just moves code faster.",
+  "Java / Spring": "Whether you understand the JVM and Spring — or just annotate and hope.",
+  Python: "Whether you know Python's trade-offs — memory, concurrency, and the right tool for the job.",
+  React: "Whether you understand how React actually renders — or just copy patterns.",
+  "Data modelling": "Whether you model for the questions the business will ask.",
+  "Data engineering": "Whether your pipelines fail loudly and recover cleanly.",
+  "Containers & cloud": "Whether you understand the pieces and their failure modes.",
+  Monitoring: "Whether you alert on what users actually feel.",
+  "Incidents": "Whether you stay calm, stabilise first, and learn afterwards.",
+  "Impediments": "Whether you remove blockers the same day, or log them and wait.",
+  "Exploration": "Whether you can test and learn without a spec.",
+  "Process": "Whether you model the real process with the people who live it.",
+  "Requirements": "Whether you write requirements that are actually testable.",
+  "Facilitation": "Whether you run a meeting that ends in a real decision.",
+  "Flow": "Whether you can see and fix how work actually flows.",
+};
+
+/** The hiring-manager line for a question: hand-written when present,
+    otherwise the category-level line. Never empty. */
+export function managerCheckFor(q: PrepQuestion): string {
+  if (q.managerCheck?.trim()) return q.managerCheck;
+  return (
+    MANAGER_CHECK_BY_CATEGORY[q.category] ??
+    "Whether you can back this up with a real example and a measurable result."
+  );
+}
+
+// ---- Angle templates: fill any angle the banks left empty ----
+// Generated only when a plan is short on an angle — never a substitute for
+// the curated banks. Domain-aware where it matters (the real-time template
+// names the stack when one was detected).
+
+function angleTemplate(aspect: Aspect, role: string, domainLabel: string | null): PrepQuestion {
+  switch (aspect) {
+    case "Technical":
+      return {
+        id: "ang-technical",
+        text: `What are the core technical skills of a ${role}, and which one is your strongest — prove it with a real example.`,
+        category: "Fundamentals",
+        aspect,
+        whatToShow: "Real technical depth in the role's own craft, with proof.",
+        managerCheck: "Can you name the craft and prove you have it — or is it all generalities?",
+        keywords: ["technical", "skill", "example", "tool", "depth", "experience"],
+      };
+    case "Experience":
+      return {
+        id: "ang-experience",
+        text: `Tell me about the hardest problem you have solved as a ${role} — what made it hard, and what did you do?`,
+        category: "Experience",
+        aspect,
+        whatToShow: "A real hard problem, your part, and the result.",
+        managerCheck: "Have you actually done hard things — or only easy ones?",
+        keywords: ["hardest", "problem", "solved", "challenge", "result", "learned"],
+      };
+    case "Design":
+      return {
+        id: "ang-design",
+        text: `Walk me through how you would design the approach for a brand-new ${role} initiative from scratch — what do you decide first, and why?`,
+        category: "Design",
+        aspect,
+        whatToShow: "Structured thinking: requirements, options, trade-offs.",
+        managerCheck: "Can you think before you act — or do you jump straight to doing?",
+        keywords: ["design", "approach", "requirements", "trade-off", "plan", "structure"],
+      };
+    case "Real-time":
+      return {
+        id: "ang-realtime",
+        text: domainLabel
+          ? `Your ${domainLabel} system breaks in production the day before a big deadline. Walk me through your first hour: what do you check, what do you fix first, and who do you tell?`
+          : `Something breaks on your watch the day before a big deadline. Walk me through your first hour: what do you check, what do you fix first, and who do you tell?`,
+        category: "Incidents",
+        aspect,
+        whatToShow: "Calm triage, evidence, communication — in that order.",
+        managerCheck: "Do you stay calm, find the cause, and communicate — or panic and guess?",
+        keywords: ["incident", "first", "check", "fix", "communicate", "triage"],
+      };
+    case "Scenario":
+      return {
+        id: "ang-scenario",
+        text: `Here's the situation: you inherit a ${role} area where the last person left no documentation, the team is behind schedule, and the stakeholders have lost patience. What do you do in your first two weeks?`,
+        category: "Scenario",
+        aspect,
+        whatToShow: "Listening, mapping, quick wins — in a sensible order.",
+        managerCheck: "Can you work through a messy real situation — or only answer textbook questions?",
+        keywords: ["listen", "map", "quick win", "stakeholders", "plan", "first"],
+      };
+    case "Situational":
+      return {
+        id: "ang-situational",
+        text: "A senior stakeholder demands a date you know is impossible. What do you do?",
+        category: "Judgement",
+        aspect,
+        whatToShow: "Honesty, evidence, and an alternative — not a yes and not a fight.",
+        managerCheck: "Will you say the hard true thing with evidence — or just agree and miss?",
+        keywords: ["stakeholder", "date", "evidence", "alternative", "honest", "negotiate"],
+      };
+    case "Behavioural":
+      return {
+        id: "ang-behavioural",
+        text: "Tell me about a time you disagreed with a teammate on how to do something. How did you handle it, and what happened?",
+        category: "Teamwork",
+        aspect,
+        whatToShow: "Disagreement handled with facts and respect — and a resolution.",
+        managerCheck: "Can you disagree well — or do you avoid it, or escalate it?",
+        keywords: ["disagree", "teammate", "discuss", "resolve", "team", "respect"],
+      };
+  }
+}
+
+/**
+ * NO ANGLE EMPTY: every plan gets at least one question from each of the
+ * seven angles. Missing angles are filled from the templates above — the
+ * curated banks cover them in practice, so this is a safety net (and the
+ * only source for the generic fallback archetype).
+ */
+export function ensureAllAngles(
+  questions: PrepQuestion[],
+  role: string,
+  domainLabel: string | null,
+): PrepQuestion[] {
+  const seen = new Set(questions.map((q) => q.text.trim().toLowerCase()));
+  const present = new Set(questions.map((q) => aspectFor(q)));
+  const out = [...questions];
+  for (const aspect of ASPECTS) {
+    if (present.has(aspect)) continue;
+    const t = angleTemplate(aspect, role, domainLabel);
+    if (!seen.has(t.text.trim().toLowerCase())) {
+      out.push(t);
+      seen.add(t.text.trim().toLowerCase());
+    }
+  }
+  return out;
 }
 
 function topicKeywords(topic: string): string[] {
@@ -421,16 +708,48 @@ export function buildTailoredQuestions(input: PlanInput, archetypeName: string):
 export function generatePlan(input: PlanInput): Plan {
   const matched = matchArchetype(input.role);
   const a = matched ?? genericArchetype(input);
+  const tier = levelTier(input.level);
+  const domain = detectDomain(input.role, input.focus);
   const focus = (input.focus || "").trim();
   const headline = matched
     ? `One-day prep plan for ${input.level} ${a.name}${input.company ? ` — ${input.company}` : ""}`
     : `One-day prep plan for ${input.level} ${input.role}${input.company ? ` — ${input.company}` : ""} (general plan — role not in the library yet)`;
-  const questions = [...a.questions, ...buildTailoredQuestions(input, a.name)];
+
+  // Question assembly — every plan must cover all seven angles:
+  // - A matching stack bank supplies the technical depth, real-time problems,
+  //   scenarios, situational judgement and design for that stack (all of it),
+  //   plus a small archetype slice for experience and behavioural angles.
+  // - A matched archetype with no stack bank gets its 10 questions plus its
+  //   domain-depth bank (2 depth, 1 real-time, 1 scenario, 1 situational).
+  // - An unmatched role gets the generic 10.
+  // Then tailored questions are added, and ensureAllAngles fills any angle
+  // still missing from templates — so no plan ever has an empty angle.
+  let base: PrepQuestion[];
+  if (domain) {
+    const domainQs = buildDomainQuestions(domain, tier);
+    const archSlice = pickByAspect(a.questions, {
+      Experience: 2,
+      Design: 1,
+      Situational: 1,
+      Behavioural: 2,
+    });
+    base = [...domainQs, ...archSlice];
+  } else if (matched) {
+    base = [...a.questions, ...(DEPTH_BANK[a.name] ?? [])];
+  } else {
+    base = [...a.questions];
+  }
+  const questions = ensureAllAngles(
+    dedupeQuestions([...base, ...buildTailoredQuestions(input, a.name)]),
+    input.role.trim(),
+    domain?.label ?? null,
+  );
   return {
     id: `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     createdAt: new Date().toISOString(),
     input,
     archetype: a.name,
+    domain: domain?.label ?? null,
     headline,
     timeline: buildTimeline(a, input, questions.length),
     dayInLife: a.dayInLife,
@@ -446,18 +765,55 @@ export function generatePlan(input: PlanInput): Plan {
   };
 }
 
+/** Remove duplicate questions (same text), keeping the first occurrence. */
+function dedupeQuestions(questions: PrepQuestion[]): PrepQuestion[] {
+  const seen = new Set<string>();
+  return questions.filter((q) => {
+    const key = q.text.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Pick up to N questions per angle from a list, in original order — used to
+ * take a small archetype slice (experience, design, situational, behavioural)
+ * alongside a full domain bank.
+ */
+function pickByAspect(
+  questions: PrepQuestion[],
+  quotas: Partial<Record<Aspect, number>>,
+): PrepQuestion[] {
+  const remaining = new Map(Object.entries(quotas)) as Map<Aspect, number>;
+  const out: PrepQuestion[] = [];
+  for (const q of questions) {
+    const aspect = aspectFor(q);
+    const left = remaining.get(aspect) ?? 0;
+    if (left > 0) {
+      out.push(q);
+      remaining.set(aspect, left - 1);
+    }
+  }
+  return out;
+}
+
 // ---- Answer scoring: keyword / coverage rubric, 0–100 ----
 
 const STRUCTURE_MARKERS = [
   "situation", "task", "action", "result", "first", "then", "finally",
   "because", "so i", "we decided", "outcome", "impact", "after that",
   "initially", "in the end", "step",
+  // Diagnostic structure: how engineers actually narrate debugging.
+  "root cause", "diagnos", "reproduc", "verif", "prevent", "after",
 ];
 const METRIC_WORDS = [
   "increased", "decreased", "reduced", "grew", "cut", "saved", "improved",
   "faster", "revenue", "cost", "conversion", "retention", "users", "customers",
+  // Outcome language engineers actually use for performance work.
+  "dropped", "latency", "throughput", "fell",
 ];
-const HAS_NUMBER = /(\d+\s?%|\$\s?\d|\d+\s?(x|times|days|weeks|months|people|users|customers)|\b\d{2,}\b)/i;
+const HAS_NUMBER = /(\d+\s?%|\$\s?\d|\d+\s?(x|times|days|weeks|months|people|users|customers)|\d{2,})/i;
 
 export function scoreAnswer(
   answer: string,
@@ -488,8 +844,11 @@ export function scoreAnswer(
   metrics += Math.min(10, metricHits * 3);
 
   // Role language (0–25): question keywords + archetype signal words.
+  // Five distinct technical terms is full marks — questions with long
+  // keyword lists shouldn't punish an answer that already uses five.
   const kwHits = question.keywords.filter((k) => lower.includes(k.toLowerCase())).length;
-  let language = Math.min(25, Math.round((kwHits / question.keywords.length) * 25));
+  const kwDenominator = Math.min(question.keywords.length, 5);
+  let language = Math.min(25, Math.round((kwHits / kwDenominator) * 25));
   if (wordCount < 15) language = Math.min(language, 8);
 
   const score = Math.max(0, Math.min(100, structure + specifics + metrics + language));
@@ -515,8 +874,10 @@ export function scoreAnswer(
 }
 
 // ---- Learn-and-retry loop: clear sheet + follow-up questions ----
-// Correct = score >= 70, needs work = score < 70. The rubric above is
-// unchanged; these builders only turn a sub-70 score into study material.
+// Correct = score >= 70, needs work = score < 70. The rubric above was
+// fixed in v1.5 for technical answers: diagnostic structure markers,
+// metric formats engineers actually use (900ms), and five technical
+// terms as full marks for role language.
 
 export const PASS_SCORE = 70;
 
@@ -637,8 +998,14 @@ export function buildFollowUps(
     seen.add(drill.text.trim().toLowerCase());
   }
 
-  // Sister question in the same area: the matching pillar's "talk" prompt,
-  // or a generic second-example prompt if no pillar matches.
+  // Sister question in the same area: first try an unused bank question in
+  // the same category (so follow-ups stay technical and on-stack), then the
+  // matching pillar's "talk" prompt, then a generic second-example prompt.
+  const bankSister = unusedBankQuestion(question, plan, existing);
+  if (bankSister && !seen.has(bankSister.text.trim().toLowerCase())) {
+    out.push(bankSister);
+    return out;
+  }
   const pillar = pillarForCategory(plan, question.category);
   const sisterText = pillar
     ? pillar.talk
@@ -656,6 +1023,33 @@ export function buildFollowUps(
   }
 
   return out;
+}
+
+/**
+ * For a question in a domain bank, find an unused bank question in the same
+ * category to use as the follow-up "sister" — so follow-ups stay technical
+ * and on-stack instead of falling back to a generic pillar prompt.
+ */
+function unusedBankQuestion(
+  question: PrepQuestion,
+  plan: Plan,
+  existing: PrepQuestion[],
+): PrepQuestion | null {
+  const bank: DomainBank | null =
+    bankByLabel(plan.domain) ?? detectDomain(plan.input.role, plan.input.focus);
+  if (!bank) return null;
+  const seen = new Set(existing.map((q) => q.text.trim().toLowerCase()));
+  const tier = levelTier(plan.input.level);
+  for (const bq of buildDomainQuestions(bank, tier)) {
+    if (
+      bq.category === question.category &&
+      bq.id !== question.id &&
+      !seen.has(bq.text.trim().toLowerCase())
+    ) {
+      return { ...bq, id: `f-${question.id}-2`, followUpFor: question.id };
+    }
+  }
+  return null;
 }
 
 // ---- Daily drill: deterministic per date, tuned to the latest plan ----

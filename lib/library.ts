@@ -26,8 +26,9 @@ function q(
   whatToShow: string,
   keywords: string[],
   examples?: ExampleAnswer[],
+  managerCheck?: string,
 ): PrepQuestion {
-  return { id, text, category, whatToShow, keywords, examples };
+  return { id, text, category, whatToShow, keywords, examples, managerCheck };
 }
 
 export const ARCHETYPES: Archetype[] = [
@@ -613,16 +614,16 @@ export const ARCHETYPES: Archetype[] = [
       "Designing for scale you will never reach.",
     ],
     questions: [
-      q("se1", "Tell me about a system you designed and built.", "Experience", "Requirements, design, trade-offs, outcome.", ["design", "architecture", "trade-off", "api", "database", "scale"]),
-      q("se2", "How do you approach debugging a production issue?", "Debugging", "Reproduce, hypothesise, measure, fix, verify.", ["reproduce", "logs", "metrics", "hypothesis", "root cause", "fix"]),
-      q("se3", "Explain how you would design a URL shortener.", "System design", "Requirements, data model, scale, trade-offs.", ["api", "database", "cache", "scale", "hash", "trade-off"]),
-      q("se4", "How do you decide between SQL and NoSQL?", "Design", "The access pattern decides, not the fashion.", ["sql", "nosql", "consistency", "schema", "query", "trade-off"]),
-      q("se5", "Tell me about a time you refactored something.", "Code quality", "The smell, the plan, the safety net, the result.", ["refactor", "tech debt", "tests", "clean", "maintainable", "risk"]),
-      q("se6", "How do you make sure your code is tested well?", "Testing", "Unit, integration, and the cases that actually break.", ["unit test", "integration", "edge case", "mock", "coverage", "regression"]),
-      q("se7", "Describe a conflict in a code review.", "Collaboration", "Facts, standards, and a resolution that kept the team intact.", ["code review", "feedback", "standard", "discuss", "resolve", "team"]),
-      q("se8", "How do you handle a tight deadline with a big feature?", "Delivery", "Slice, prioritise, communicate the trade-off.", ["scope", "slice", "mvp", "trade-off", "communicate", "deadline"]),
-      q("se9", "What is the hardest bug you have fixed?", "Debugging", "The investigation, not just the fix.", ["bug", "root cause", "debug", "reproduce", "logs", "fix"]),
-      q("se10", "How do you keep learning as an engineer?", "Growth", "Deliberate practice, not just years on the job.", ["learn", "read", "practice", "mentor", "side project", "feedback"]),
+      q("se1", "Tell me about a system you designed and built.", "Experience", "Requirements, design, trade-offs, outcome.", ["design", "architecture", "trade-off", "api", "database", "scale"], undefined, "Have you actually designed something end to end — or only worked on someone else's design?"),
+      q("se2", "How do you approach debugging a production issue?", "Debugging", "Reproduce, hypothesise, measure, fix, verify.", ["reproduce", "logs", "metrics", "hypothesis", "root cause", "fix"], undefined, "Do you find the real cause with evidence, or fix the symptom and ship it?"),
+      q("se3", "Explain how you would design a URL shortener.", "System design", "Requirements, data model, scale, trade-offs.", ["api", "database", "cache", "scale", "hash", "trade-off"], undefined, "Can you design for the real constraints — scale, failure, trade-offs — not just the happy path?"),
+      q("se4", "How do you decide between SQL and NoSQL?", "Design", "The access pattern decides, not the fashion.", ["sql", "nosql", "consistency", "schema", "query", "trade-off"], undefined, "Do you choose by the access pattern and the trade-offs — or by what is fashionable?"),
+      q("se5", "Tell me about a time you refactored something.", "Code quality", "The smell, the plan, the safety net, the result.", ["refactor", "tech debt", "tests", "clean", "maintainable", "risk"], undefined, "Do you improve code safely — with tests and a plan — or just rewrite and hope?"),
+      q("se6", "How do you make sure your code is tested well?", "Testing", "Unit, integration, and the cases that actually break.", ["unit test", "integration", "edge case", "mock", "coverage", "regression"], undefined, "Do you test the things that actually break — or just the happy path?"),
+      q("se7", "Describe a conflict in a code review.", "Collaboration", "Facts, standards, and a resolution that kept the team intact.", ["code review", "feedback", "standard", "discuss", "resolve", "team"], undefined, "Can you disagree about code with facts and respect — or do you avoid it, or escalate it?"),
+      q("se8", "How do you handle a tight deadline with a big feature?", "Delivery", "Slice, prioritise, communicate the trade-off.", ["scope", "slice", "mvp", "trade-off", "communicate", "deadline"], undefined, "Do you slice scope and communicate the trade-off honestly — or just work longer and miss?"),
+      q("se9", "What is the hardest bug you have fixed?", "Debugging", "The investigation, not just the fix.", ["bug", "root cause", "debug", "reproduce", "logs", "fix"], undefined, "Can you show how you investigate — or do you only remember the fix?"),
+      q("se10", "How do you keep learning as an engineer?", "Growth", "Deliberate practice, not just years on the job.", ["learn", "read", "practice", "mentor", "side project", "feedback"], undefined, "Do you grow deliberately — or just accumulate years on the job?"),
     ],
     drills: [
       { title: "Design in 30 minutes", task: "Design a rate limiter: requirements, API, data model, algorithm, and what breaks at 10x traffic.", minutes: 30, deliverable: "A one-page design with trade-offs." },

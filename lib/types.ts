@@ -9,6 +9,36 @@ export interface PlanInput {
   focus: string;
 }
 
+/**
+ * The seven practice angles — every plan must contain at least one question
+ * from EACH angle, so a candidate is ready for all angles. The mix summary
+ * lists every angle with its count; readiness treats an unpractised angle
+ * as a gap.
+ */
+export type Aspect =
+  | "Technical"
+  | "Experience"
+  | "Design"
+  | "Real-time"
+  | "Scenario"
+  | "Situational"
+  | "Behavioural";
+
+export const ASPECTS: Aspect[] = [
+  "Technical",
+  "Experience",
+  "Design",
+  "Real-time",
+  "Scenario",
+  "Situational",
+  "Behavioural",
+];
+
+/** Short label for the mix summary (e.g. "Technical 8 · Experience 4"). */
+export function aspectLabel(a: Aspect): string {
+  return a;
+}
+
 export interface Pillar {
   name: string;
   what: string;
@@ -28,6 +58,13 @@ export interface PrepQuestion {
   category: string;
   whatToShow: string;
   keywords: string[];
+  /** Which of the seven practice angles this question covers. When absent,
+      the angle is inferred from the category — see `aspectFor` in generate.ts. */
+  aspect?: Aspect;
+  /** One sentence, hiring-manager lens: the real signal the interviewer is
+      probing with this question. When absent, a category-level line is used —
+      see `managerCheckFor` in generate.ts. Shown under "What to show". */
+  managerCheck?: string;
   /** Hand-written example answers for this question (library questions only).
       When absent, examples are generated from the question's category — see
       lib/examples.ts `buildExamples`. Never empty in the UI: every question
@@ -74,6 +111,10 @@ export interface Plan {
   createdAt: string;
   input: PlanInput;
   archetype: string;
+  /** Technical domain detected from the role title / focus, e.g. ".NET / C#".
+      Absent for roles with no matching stack — the UI falls back to
+      re-detecting from the input at render time. */
+  domain?: string | null;
   headline: string;
   timeline: TimelineBlock[];
   dayInLife: string[];
