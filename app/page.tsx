@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ARCHETYPES } from "../lib/library";
 import { buildDailyDrill, generatePlan, scoreAnswer } from "../lib/generate";
-import type { DailyDrill, Plan, PlanInput, SavedAnswer } from "../lib/types";
+import type { AnswerScore, DailyDrill, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
 import VoiceInput from "../components/VoiceInput";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "../lib/speech";
 
@@ -1050,24 +1050,167 @@ function PlanView(props: PlanViewProps) {
 
 /* ---------- Practice: one question at a time + drills ---------- */
 
-function PracticeSection(props: PlanViewProps) {
-  const { plan } = props;
-  const q = plan.questions[props.qIndex];
-  const saved = props.answers[plan.id]?.[q.id];
-  const answerText = saved?.text ?? "";
-  const scored = scoredCountFor(props.answers, plan.id);
-  const wordCount = answerText.trim() ? answerText.trim().split(/\s+/).length : 0;
+/* ---------- One question card (used by both practice views) ---------- */
+
+interface QuestionCardProps {
+  plan: Plan;
+  q: PrepQuestion;
+  /** 0-based position in the plan's question list. */
+  index: number;
+  answerText: string;
+  savedScore: AnswerScore | null;
+  setAnswerText: (planId: string, qId: string, text: string) => void;
+  appendAnswerText: (planId: string, qId: string, chunk: string) => void;
+  handleScore: (plan: Plan, qId: string) => void;
+  /** One-by-one view only: advance to the next question from the score card. */
+  onNext?: () => void;
+  /** One-by-one view only: this is the last question. */
+  isLast?: boolean;
+}
+
+function QuestionCard(props: QuestionCardProps) {
+  const { plan, q } = props;
+  const wordCount = props.answerText.trim() ? props.answerText.trim().split(/\s+/).length : 0;
 
   const [speaking, setSpeaking] = useState(false);
   const [ttsSupported] = useState(() => isSpeechSynthesisSupported());
   const [ttsNote, setTtsNote] = useState("");
 
-  // Stop any read-aloud when the question changes or this section unmounts.
-  useEffect(() => {
-    stopSpeaking();
-    setSpeaking(false);
-  }, [q.id]);
+  // Stop any read-aloud when this card unmounts.
   useEffect(() => () => stopSpeaking(), []);
+
+  function handleHearQuestion() {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    if (!ttsSupported) {
+      setTtsNote("Reading aloud isn't supported in this browser — try Chrome or Safari.");
+      return;
+    }
+    setTtsNote("");
+    const ok = speakText(q.text, () => setSpeaking(false));
+    setSpeaking(ok);
+    if (!ok) setTtsNote("Reading aloud couldn't start in this browser.");
+  }
+
+  return (
+    <div className="card p-4 question-card" id={`q-${q.id}`}>
+      <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+        <span className="d-flex gap-2 flex-wrap">
+          <span className="badge badge-soft">{q.category}</span>
+          {q.tailoredFrom && (
+            <span
+              className="badge badge-tailored"
+              title={`Tailored from: ${q.tailoredFrom}`}
+            >
+              Tailored · {q.tailoredFrom}
+            </span>
+          )}
+          {props.savedScore && (
+            <span className="badge text-bg-success">Scored {props.savedScore.score}/100</span>
+          )}
+        </span>
+        <span className="text-muted small">
+          Question {props.index + 1} of {plan.questions.length}
+        </span>
+      </div>
+      <h2 className="section-title h4 mt-2">{q.text}</h2>
+      <div className="d-flex gap-2 flex-wrap mb-2 no-print">
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-secondary"
+          onClick={handleHearQuestion}
+          aria-pressed={speaking}
+        >
+          {speaking ? "■ Stop reading" : "🔊 Hear the question"}
+        </button>
+      </div>
+      {ttsNote && <p className="text-muted small mb-2">{ttsNote}</p>}
+      <p className="text-muted">
+        <strong>What to show:</strong> {q.whatToShow}
+      </p>
+      <label htmlFor={`answer-${q.id}`} className="form-label fw-semibold">
+        Your answer
+      </label>
+      <textarea
+        id={`answer-${q.id}`}
+        className="form-control"
+        rows={6}
+        value={props.answerText}
+        onChange={(e) => props.setAnswerText(plan.id, q.id, e.target.value)}
+        placeholder="Type your answer as you would say it — a real example, with a number if you can. Or tap the mic and speak it."
+      />
+      <div className="mt-2 no-print">
+        <VoiceInput
+          key={q.id}
+          onTranscript={(chunk) => props.appendAnswerText(plan.id, q.id, chunk)}
+        />
+      </div>
+      <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
+        <span className="text-muted small">{wordCount} words</span>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={props.answerText.trim().length < 5}
+          onClick={() => props.handleScore(plan, q.id)}
+        >
+          Score my answer
+        </button>
+      </div>
+      {props.savedScore && (
+        <div className="mt-4 pt-3 border-top fade-in">
+          <div className="row g-4 align-items-center">
+            <div className="col-md-4">
+              <ScoreGauge score={props.savedScore.score} />
+            </div>
+            <div className="col-md-8">
+              <h3 className="section-title h5">What worked</h3>
+              <ul className="mb-3">
+                {props.savedScore.strengths.map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ul>
+              <h3 className="section-title h5">What to improve</h3>
+              <ul className="mb-3">
+                {props.savedScore.gaps.map((g, i) => (
+                  <li key={i}>{g}</li>
+                ))}
+              </ul>
+              <h3 className="section-title h5">A stronger rewrite</h3>
+              <p className="mb-0">{props.savedScore.rewrite}</p>
+              {props.onNext && (
+                <button
+                  type="button"
+                  className="btn btn-primary mt-3 no-print"
+                  onClick={props.onNext}
+                >
+                  Next question →
+                </button>
+              )}
+              {props.isLast && (
+                <p className="text-muted small mt-3 mb-0">
+                  That was the last question — your session summary is at the top of
+                  this page.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PracticeSection(props: PlanViewProps) {
+  const { plan } = props;
+  const q = plan.questions[props.qIndex];
+  const saved = props.answers[plan.id]?.[q.id];
+  const scored = scoredCountFor(props.answers, plan.id);
+
+  // Full list is the default — answer any question in any order, free-flow.
+  const [listView, setListView] = useState(true);
 
   const total = plan.questions.length;
   const allScored = total > 0 && scored === total;
@@ -1099,20 +1242,43 @@ function PracticeSection(props: PlanViewProps) {
     };
   }, [allScored, plan, props.answers]);
 
-  function handleHearQuestion() {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
+  // Average of the questions scored so far (list-view progress line).
+  const scoredAvg = useMemo(() => {
+    const scores = plan.questions
+      .map((qq) => props.answers[plan.id]?.[qq.id]?.score?.score)
+      .filter((s): s is number => typeof s === "number");
+    return scores.length
+      ? Math.round(scores.reduce((a, s) => a + s, 0) / scores.length)
+      : null;
+  }, [plan, props.answers]);
+
+  /** Jump to a question: in list view scroll to its card, otherwise show it. */
+  function jumpToQuestion(i: number) {
+    props.setQIndex(i);
+    if (listView) {
+      document
+        .getElementById(`q-${plan.questions[i].id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
-    if (!ttsSupported) {
-      setTtsNote("Reading aloud isn't supported in this browser — try Chrome or Safari.");
-      return;
+  }
+
+  /** "Practice weakest again": clear the 3 weakest scores, then go to the weakest. */
+  function handleRetryWeakest() {
+    const weakest = plan.questions
+      .map((qq, i) => ({ i, id: qq.id, s: props.answers[plan.id]?.[qq.id]?.score?.score }))
+      .filter((x): x is { i: number; id: string; s: number } => typeof x.s === "number")
+      .sort((a, b) => a.s - b.s)[0];
+    props.retryWeakest(plan);
+    if (listView && weakest) {
+      // retryWeakest scrolls to the top; bring the weakest card into view after.
+      window.setTimeout(() => {
+        document
+          .getElementById(`q-${weakest.id}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 150);
     }
-    setTtsNote("");
-    const ok = speakText(q.text, () => setSpeaking(false));
-    setSpeaking(ok);
-    if (!ok) setTtsNote("Reading aloud couldn't start in this browser.");
   }
 
   return (
@@ -1136,6 +1302,36 @@ function PracticeSection(props: PlanViewProps) {
 
       {props.practiceTab === "questions" && (
         <>
+          <div
+            className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print"
+            role="group"
+            aria-label="Question layout"
+          >
+            <div className="btn-group btn-group-sm">
+              <button
+                type="button"
+                className={`btn btn-outline-primary ${listView ? "active" : ""}`}
+                onClick={() => setListView(true)}
+              >
+                Full list
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline-primary ${!listView ? "active" : ""}`}
+                onClick={() => setListView(false)}
+              >
+                One by one
+              </button>
+            </div>
+            {listView && (
+              <span className="text-muted small">
+                {scored} of {total} answered
+                {scoredAvg !== null ? ` · average ${scoredAvg}/100` : ""}
+                {" · "}answer any question, in any order
+              </span>
+            )}
+          </div>
+
           {allScored && summary && (
             <div className="card p-4 mb-3 fade-in" role="status">
               <h2 className="section-title h4">Your session summary</h2>
@@ -1163,7 +1359,7 @@ function PracticeSection(props: PlanViewProps) {
                         <button
                           type="button"
                           className="btn btn-link p-0 text-start"
-                          onClick={() => props.setQIndex(r.i)}
+                          onClick={() => jumpToQuestion(r.i)}
                         >
                           Q{r.i + 1} · {r.q.category}
                         </button>
@@ -1174,7 +1370,7 @@ function PracticeSection(props: PlanViewProps) {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => props.retryWeakest(plan)}
+                    onClick={handleRetryWeakest}
                   >
                     Practice weakest again
                   </button>
@@ -1191,7 +1387,7 @@ function PracticeSection(props: PlanViewProps) {
                   key={qq.id}
                   type="button"
                   className={`q-dot ${i === props.qIndex ? "current" : ""} ${s ? "scored" : ""}`}
-                  onClick={() => props.setQIndex(i)}
+                  onClick={() => jumpToQuestion(i)}
                   aria-label={`Question ${i + 1}${s ? `, scored ${s.score}` : ""}`}
                 >
                   {i + 1}
@@ -1200,130 +1396,66 @@ function PracticeSection(props: PlanViewProps) {
             })}
           </div>
 
-          <div className="card p-4 mb-3">
-            <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-              <span className="d-flex gap-2 flex-wrap">
-                <span className="badge badge-soft">{q.category}</span>
-                {q.tailoredFrom && (
-                  <span
-                    className="badge badge-tailored"
-                    title={`Tailored from: ${q.tailoredFrom}`}
-                  >
-                    Tailored · {q.tailoredFrom}
-                  </span>
-                )}
-              </span>
-              <span className="text-muted small">
-                Question {props.qIndex + 1} of {plan.questions.length}
-              </span>
+          {listView ? (
+            <div className="d-flex flex-column gap-3">
+              {plan.questions.map((qq, i) => {
+                const s = props.answers[plan.id]?.[qq.id];
+                return (
+                  <QuestionCard
+                    key={qq.id}
+                    plan={plan}
+                    q={qq}
+                    index={i}
+                    answerText={s?.text ?? ""}
+                    savedScore={s?.score ?? null}
+                    setAnswerText={props.setAnswerText}
+                    appendAnswerText={props.appendAnswerText}
+                    handleScore={props.handleScore}
+                  />
+                );
+              })}
             </div>
-            <h2 className="section-title h4 mt-2">{q.text}</h2>
-            <div className="d-flex gap-2 flex-wrap mb-2 no-print">
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-secondary"
-                onClick={handleHearQuestion}
-                aria-pressed={speaking}
-              >
-                {speaking ? "■ Stop reading" : "🔊 Hear the question"}
-              </button>
-            </div>
-            {ttsNote && <p className="text-muted small mb-2">{ttsNote}</p>}
-            <p className="text-muted">
-              <strong>What to show:</strong> {q.whatToShow}
-            </p>
-            <label htmlFor="answer" className="form-label fw-semibold">
-              Your answer
-            </label>
-            <textarea
-              id="answer"
-              className="form-control"
-              rows={6}
-              value={answerText}
-              onChange={(e) => props.setAnswerText(plan.id, q.id, e.target.value)}
-              placeholder="Type your answer as you would say it — a real example, with a number if you can. Or tap the mic and speak it."
-            />
-            <div className="mt-2 no-print">
-              <VoiceInput
-                key={q.id}
-                onTranscript={(chunk) => props.appendAnswerText(plan.id, q.id, chunk)}
-              />
-            </div>
-            <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
-              <span className="text-muted small">{wordCount} words</span>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={answerText.trim().length < 5}
-                onClick={() => props.handleScore(plan, q.id)}
-              >
-                Score my answer
-              </button>
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="mb-3">
+                <QuestionCard
+                  plan={plan}
+                  q={q}
+                  index={props.qIndex}
+                  answerText={saved?.text ?? ""}
+                  savedScore={saved?.score ?? null}
+                  setAnswerText={props.setAnswerText}
+                  appendAnswerText={props.appendAnswerText}
+                  handleScore={props.handleScore}
+                  onNext={
+                    props.qIndex < plan.questions.length - 1
+                      ? () => props.setQIndex(props.qIndex + 1)
+                      : undefined
+                  }
+                  isLast={props.qIndex === plan.questions.length - 1}
+                />
+              </div>
 
-          <div className={`expandable ${saved?.score ? "open" : ""}`}>
-            <div>
-              {saved?.score && (
-                <div className="card p-4 mb-3 fade-in">
-                  <div className="row g-4 align-items-center">
-                    <div className="col-md-4">
-                      <ScoreGauge score={saved.score.score} />
-                    </div>
-                    <div className="col-md-8">
-                      <h3 className="section-title h5">What worked</h3>
-                      <ul className="mb-3">
-                        {saved.score.strengths.map((s, i) => (
-                          <li key={i}>{s}</li>
-                        ))}
-                      </ul>
-                      <h3 className="section-title h5">What to improve</h3>
-                      <ul className="mb-3">
-                        {saved.score.gaps.map((g, i) => (
-                          <li key={i}>{g}</li>
-                        ))}
-                      </ul>
-                      <h3 className="section-title h5">A stronger rewrite</h3>
-                      <p className="mb-0">{saved.score.rewrite}</p>
-                      {props.qIndex < plan.questions.length - 1 ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary mt-3 no-print"
-                          onClick={() => props.setQIndex(props.qIndex + 1)}
-                        >
-                          Next question →
-                        </button>
-                      ) : (
-                        <p className="text-muted small mt-3 mb-0">
-                          That was the last question — your session summary is at the top of
-                          this page.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="d-flex justify-content-between no-print">
-            <button
-              type="button"
-              className="btn btn-outline-secondary"
-              disabled={props.qIndex === 0}
-              onClick={() => props.setQIndex(props.qIndex - 1)}
-            >
-              ← Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline-secondary"
-              disabled={props.qIndex === plan.questions.length - 1}
-              onClick={() => props.setQIndex(props.qIndex + 1)}
-            >
-              Next →
-            </button>
-          </div>
+              <div className="d-flex justify-content-between no-print">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  disabled={props.qIndex === 0}
+                  onClick={() => props.setQIndex(props.qIndex - 1)}
+                >
+                  ← Previous
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  disabled={props.qIndex === plan.questions.length - 1}
+                  onClick={() => props.setQIndex(props.qIndex + 1)}
+                >
+                  Next →
+                </button>
+              </div>
+            </>
+          )}
         </>
       )}
 

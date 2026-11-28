@@ -3,6 +3,14 @@
 // (appended to anything already typed, never wiping it). Tap again to stop.
 // Mobile browsers stop the recogniser after pauses, so while the mic is on we
 // auto-restart on `onend`. Typing always keeps working as the fallback.
+//
+// iOS notes (learned Nov 28, 2026 — the first version missed both of these):
+// - Speech often arrives only as *interim* results and the session ends on a
+//   pause before anything is marked final, so interim text must be committed
+//   when stopping — otherwise everything spoken is lost.
+// - `recognition.stop()` is graceful and can hang on iOS Safari / in-app
+//   webviews (onend never fires, the mic stays live). Stop uses `abort()`,
+//   which ends the session immediately.
 
 "use client";
 
@@ -24,7 +32,7 @@ export default function VoiceInput({
   onTranscript,
   disabled,
 }: {
-  /** Called with each new chunk of final transcript — the parent appends it. */
+  /** Called with each new chunk of transcript — the parent appends it. */
   onTranscript: (chunk: string) => void;
   disabled?: boolean;
 }) {
@@ -36,26 +44,42 @@ export default function VoiceInput({
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const listeningRef = useRef(false);
-  const sentFinalRef = useRef(0);
+  const latestInterimRef = useRef("");
+  const gotResultRef = useRef(false);
   const startTimeRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const restartTimerRef = useRef<number | null>(null);
+  const watchdogRef = useRef<number | null>(null);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
 
   function stopTimer() {
     if (timerRef.current) {
-      clearInterval(timerRef.current);
+      window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
   }
 
-  function startTimer() {
-    stopTimer();
-    startTimeRef.current = Date.now();
-    setElapsed(0);
-    timerRef.current = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTimeRef.current) / 1000));
-    }, 1000);
+  function clearRestartTimer() {
+    if (restartTimerRef.current) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }
+
+  function clearWatchdog() {
+    if (watchdogRef.current) {
+      window.clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }
+
+  /** Save any words heard so far that were never marked final (the iOS case). */
+  function commitPendingInterim() {
+    const text = latestInterimRef.current.trim();
+    latestInterimRef.current = "";
+    setInterim("");
+    if (text) onTranscriptRef.current(text.endsWith(".") ? `${text} ` : `${text}. `);
   }
 
   function attach(recognition: SpeechRecognitionLike) {
@@ -67,32 +91,42 @@ export default function VoiceInput({
         : "en-US";
 
     recognition.onresult = (event) => {
-      let finalText = "";
+      gotResultRef.current = true;
+      clearWatchdog();
+      // Only process results from resultIndex onward — each session's results
+      // start at 0, so a cumulative diff across auto-restarts would drop text.
       let interimText = "";
-      for (let i = 0; i < event.results.length; i++) {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        const transcript = Array.from({ length: result.length }, (_, j) => result[j].transcript).join("");
-        if (result.isFinal) finalText += transcript;
-        else interimText += transcript;
+        const transcript = Array.from(
+          { length: result.length },
+          (_, j) => result[j].transcript,
+        ).join("");
+        if (result.isFinal) {
+          if (transcript.trim()) onTranscriptRef.current(transcript);
+        } else {
+          interimText += transcript;
+        }
       }
-      // Send only the *new* final text since the last result event.
-      if (finalText.length > sentFinalRef.current) {
-        const chunk = finalText.slice(sentFinalRef.current);
-        sentFinalRef.current = finalText.length;
-        if (chunk.trim()) onTranscriptRef.current(chunk);
+      // Interim text is cumulative within the session; keep the latest view.
+      if (interimText) {
+        latestInterimRef.current = interimText;
+        setInterim(interimText);
+      } else {
+        latestInterimRef.current = "";
+        setInterim("");
       }
-      setInterim(interimText);
     };
 
     recognition.onerror = (event) => {
       if (event.error === "aborted") return;
-      const message = speechErrorMessage(event.error);
       if (event.error === "no-speech") {
-        // Transient: the recogniser ends on silence and auto-restarts below.
-        if (message) setError(message);
+        // Transient on pauses — the session ends and auto-restarts below.
+        // Don't flash a warning for it; the user is simply pausing.
         return;
       }
       // Fatal for this session (blocked mic, no mic, no network): stop listening.
+      const message = speechErrorMessage(event.error);
       setError(message);
       stopListening();
     };
@@ -100,7 +134,9 @@ export default function VoiceInput({
     recognition.onend = () => {
       // Mobile browsers end the session after a pause — restart while the mic is on.
       if (listeningRef.current) {
-        window.setTimeout(() => {
+        clearRestartTimer();
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null;
           if (listeningRef.current && recognitionRef.current) {
             try {
               recognitionRef.current.start();
@@ -114,11 +150,13 @@ export default function VoiceInput({
   }
 
   function startListening() {
+    if (listeningRef.current) return;
     const Ctor = getSpeechRecognitionConstructor();
     if (!Ctor) return;
     setError("");
     setInterim("");
-    sentFinalRef.current = 0;
+    latestInterimRef.current = "";
+    gotResultRef.current = false;
     const recognition = new Ctor();
     recognitionRef.current = recognition;
     attach(recognition);
@@ -126,7 +164,22 @@ export default function VoiceInput({
     try {
       recognition.start();
       setListening(true);
-      startTimer();
+      startTimeRef.current = Date.now();
+      setElapsed(0);
+      stopTimer();
+      timerRef.current = window.setInterval(() => {
+        setElapsed(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      }, 1000);
+      // If nothing at all comes back in 10s, the browser's speech service
+      // isn't delivering (common in in-app webviews) — say so plainly.
+      clearWatchdog();
+      watchdogRef.current = window.setTimeout(() => {
+        if (listeningRef.current && !gotResultRef.current) {
+          setError(
+            "Still listening, but no words are coming through. This browser may not support live speech — open this page in Safari and allow microphone access, then try again. Typing still works.",
+          );
+        }
+      }, 10000);
     } catch {
       listeningRef.current = false;
       setError("Voice input couldn't start — try again, or type your answer instead.");
@@ -136,13 +189,17 @@ export default function VoiceInput({
   function stopListening() {
     listeningRef.current = false;
     stopTimer();
+    clearRestartTimer();
+    clearWatchdog();
     setListening(false);
-    setInterim("");
+    // Commit anything heard but never marked final, then end the session now.
+    commitPendingInterim();
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
     if (recognition) {
       try {
-        recognition.stop();
+        // abort() ends immediately; stop() can hang on iOS and leave the mic live.
+        recognition.abort();
       } catch {
         // Already stopped.
       }
@@ -154,6 +211,8 @@ export default function VoiceInput({
     return () => {
       listeningRef.current = false;
       stopTimer();
+      clearRestartTimer();
+      clearWatchdog();
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();

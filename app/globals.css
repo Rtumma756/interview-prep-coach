@@ -205,6 +205,11 @@ a {
   border-color: var(--ipc-primary);
 }
 
+/* Question cards: keep the card clear of the sticky navbar when scrolled to. */
+.question-card {
+  scroll-margin-top: 90px;
+}
+
 /* Score gauge + progress ring transitions live on the SVG attrs (inline style) */
 
 .suggestion-chip {
