@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ARCHETYPES } from "../lib/library";
 import { buildClearSheet, buildDailyDrill, buildFollowUps, generatePlan, PASS_SCORE, areaRatingLabel, readinessVerdict, scoreAnswer } from "../lib/generate";
-import type { AnswerScore, ClearSheet, DailyDrill, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
+import { buildExamples } from "../lib/examples";
+import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
 import VoiceInput from "../components/VoiceInput";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "../lib/speech";
 
@@ -1221,6 +1222,8 @@ interface QuestionCardProps {
   prevScore?: number | null;
   /** Quick clear sheet for a sub-70 answer (from the score, or carried through a retry). */
   clearSheet?: ClearSheet | null;
+  /** Pickable example answers for the learn panel (present when clearSheet is). */
+  examples?: ExampleAnswer[] | null;
   /** Label naming the question this follow-up targets, e.g. "Q3". */
   followUpOf?: string;
   setAnswerText: (planId: string, qId: string, text: string) => void;
@@ -1241,6 +1244,13 @@ function QuestionCard(props: QuestionCardProps) {
   const [speaking, setSpeaking] = useState(false);
   const [ttsSupported] = useState(() => isSpeechSynthesisSupported());
   const [ttsNote, setTtsNote] = useState("");
+  /** Which example answer the candidate just picked (shows the "edit it" hint). */
+  const [usedExample, setUsedExample] = useState<number | null>(null);
+
+  // Reset the picked-example hint when the card switches to another question.
+  useEffect(() => {
+    setUsedExample(null);
+  }, [q.id]);
 
   // Stop any read-aloud when this card unmounts.
   useEffect(() => () => stopSpeaking(), []);
@@ -1397,6 +1407,41 @@ function QuestionCard(props: QuestionCardProps) {
               </li>
             ))}
           </ol>
+          {props.examples && props.examples.length > 0 && (
+            <div className="mt-3">
+              <h4 className="section-title h6">
+                Example answers — pick one and make it yours
+              </h4>
+              <p className="text-muted small mb-2">
+                Don&apos;t memorise these word for word — pick the one closest to your
+                experience and rewrite it with your own numbers and names.
+              </p>
+              {props.examples.map((ex, i) => (
+                <div key={i} className="card p-3 mb-2 bg-body-tertiary">
+                  <span className="badge badge-soft mb-2 align-self-start">{ex.angle}</span>
+                  <p className="mb-2">{ex.text}</p>
+                  <div className="d-flex align-items-center gap-2 flex-wrap no-print">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      onClick={() => {
+                        props.setAnswerText(plan.id, q.id, ex.text);
+                        setUsedExample(i);
+                      }}
+                    >
+                      Use this answer
+                    </button>
+                    {usedExample === i && (
+                      <span className="text-muted small">
+                        Added to your answer above — rewrite it with your own details,
+                        then tap Score my answer.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {props.onRetry && (
             <button
               type="button"
@@ -1614,6 +1659,8 @@ function PracticeView(props: PracticeViewProps) {
       attempts: s?.attempts ?? 1,
       prevScore: s?.prevScore ?? null,
       clearSheet: sheet,
+      // Pickable example answers — only when the learn panel is showing.
+      examples: sheet ? buildExamples(qq, plan) : null,
       followUpOf,
       setAnswerText: props.setAnswerText,
       appendAnswerText: props.appendAnswerText,

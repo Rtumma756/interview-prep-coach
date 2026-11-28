@@ -28,10 +28,25 @@ export interface PrepQuestion {
   category: string;
   whatToShow: string;
   keywords: string[];
+  /** Hand-written example answers for this question (library questions only).
+      When absent, examples are generated from the question's category — see
+      lib/examples.ts `buildExamples`. Never empty in the UI: every question
+      that can score low gets 2–3 examples from one of the two sources. */
+  examples?: ExampleAnswer[];
   /** Human-readable note naming the user detail this question was tailored from, e.g. "Company: Canada Life". Absent for base archetype questions. */
   tailoredFrom?: string;
   /** Set on follow-up questions: the id of the question they were generated for. */
   followUpFor?: string;
+}
+
+/** One pickable example answer: a complete realistic STAR answer a candidate
+    can follow and adapt — not an outline. */
+export interface ExampleAnswer {
+  /** Angle label shown on the card, e.g. "Turnaround", "Launch", "Tough call". */
+  angle: string;
+  /** The full answer, ~80–150 words, with a concrete situation, specific
+      numbers/results, and the role's language. */
+  text: string;
 }
 
 export interface Drill {

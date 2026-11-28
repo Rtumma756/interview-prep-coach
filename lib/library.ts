@@ -2,7 +2,7 @@
 // Rule-based only: no AI API. Each archetype carries pillars, concepts, tools,
 // habits, pitfalls, 10 coached questions and hands-on drills.
 
-import type { Concept, Drill, Pillar, PrepQuestion } from "./types";
+import type { Concept, Drill, ExampleAnswer, Pillar, PrepQuestion } from "./types";
 
 export interface Archetype {
   name: string;
@@ -25,8 +25,9 @@ function q(
   category: string,
   whatToShow: string,
   keywords: string[],
+  examples?: ExampleAnswer[],
 ): PrepQuestion {
-  return { id, text, category, whatToShow, keywords };
+  return { id, text, category, whatToShow, keywords, examples };
 }
 
 export const ARCHETYPES: Archetype[] = [
@@ -193,9 +194,48 @@ export const ARCHETYPES: Archetype[] = [
       "Forgetting the people side — adoption is the real delivery.",
     ],
     questions: [
-      q("pg1", "Tell me about the largest program you have run.", "Experience", "Scale, structure, and outcome — with numbers.", ["program", "budget", "workstreams", "stakeholders", "delivered", "benefits"]),
-      q("pg2", "How do you keep a multi-workstream program on track?", "Governance", "Rhythm, one source of truth, honest RAG.", ["governance", "dashboard", "cadence", "rag", "status", "steering"]),
-      q("pg3", "Describe a program that went red. What did you do?", "Risk", "Early detection, options, and an honest recovery plan.", ["risk", "red", "recovery", "escalate", "mitigation", "plan"]),
+      q("pg1", "Tell me about the largest program you have run.", "Experience", "Scale, structure, and outcome — with numbers.", ["program", "budget", "workstreams", "stakeholders", "delivered", "benefits"], [
+        {
+          angle: "Turnaround",
+          text: "The largest program I ran was a core banking migration: 40 people across four workstreams, a $2M budget, and a 14-month timeline. Six months in we were five weeks behind and the sponsor was losing confidence. I rebuilt the plan around the critical path, moved to a daily 15-minute standup with the four workstream leads, and cut two nice-to-have features with the sponsor's sign-off. We went live four days late instead of five weeks, with zero severity-1 defects in the first month, and the business case benefits — $400,000 a year in operating savings — were realised within two quarters. The recovery worked because I told the sponsor the truth early and gave them a new plan they could believe.",
+        },
+        {
+          angle: "Launch",
+          text: "I ran a 12-month program to replace a legacy claims system: three workstreams, 25 people, and a $1.2M budget. I set up the governance first — a weekly status with honest RAG, a monthly steering meeting, and one dashboard everyone trusted. The critical path ran through data migration, so I staffed it first and protected it. We delivered on the date, 3% under budget, and the new system cut claims processing time from 11 days to 3. Adoption hit 94% in the first month because we had trained the users and named champions in every region before go-live, not after.",
+        },
+        {
+          angle: "Scale-up",
+          text: "I grew a small integration project into a full program over 18 months. It started as two teams connecting three systems, and scope kept growing until it was six teams and a $1.8M program. I formalised it properly: a program board, a RAID log, a dependency map, and a benefits tracker tied to the business case. The work delivered $650,000 in annual savings and cut manual reconciliation work by 70%. What I learned is that the moment a project gets a second team, it needs program discipline — governance is not overhead, it is what keeps six teams moving in the same direction.",
+        },
+      ]),
+      q("pg2", "How do you keep a multi-workstream program on track?", "Governance", "Rhythm, one source of truth, honest RAG.", ["governance", "dashboard", "cadence", "rag", "status", "steering"], [
+        {
+          angle: "Rhythm",
+          text: "I run a light but relentless rhythm. Every workstream lead sends a one-page status on the same template by Thursday noon: RAG, what shipped, what is blocked, and what decision they need. Friday morning I run a 30-minute cross-workstream standup to clear the blockers. Once a month, the steering committee gets the same dashboard — one source of truth, no separate slide decks. When a workstream went amber for two weeks running, the rhythm caught it early: we found a dependency nobody had owned, assigned it, and were green again within a fortnight. The rhythm only works if RAG means something — I never let a workstream stay green until the week it goes red.",
+        },
+        {
+          angle: "One source of truth",
+          text: "On my last program, four workstreams each reported in their own format, so the sponsor heard four different stories. I built one dashboard: scope, milestones, risks, and benefits, pulled from the same source every week. The leads hated it at first because it made slippage visible. But within a month it changed the conversation — instead of debating whose numbers were right, we debated what to do about the numbers. We caught a two-week slip in the data workstream six weeks before it would have hit the critical path, and re-sequenced around it. One source of truth is not a reporting chore; it is the early-warning system.",
+        },
+        {
+          angle: "Steering",
+          text: "I keep steering meetings short and decision-focused. The pack goes out 48 hours early: one page of status, the decisions needed, and the options with costs. In the meeting we decide — we do not re-read the pack. On a $2M program, that discipline meant we made 11 scope and budget decisions in the year, each documented the same day, and never once re-opened one. The sponsor told me afterwards that it was the first program where they felt in control of the decisions instead of discovering them. Governance should make decisions faster, not slower.",
+        },
+      ]),
+      q("pg3", "Describe a program that went red. What did you do?", "Risk", "Early detection, options, and an honest recovery plan.", ["risk", "red", "recovery", "escalate", "mitigation", "plan"], [
+        {
+          angle: "Recovery",
+          text: "A data migration program went red six weeks before go-live: the vendor's delivery had slipped by three weeks and our testing window had collapsed. I called it red the same day I confirmed it — no amber drift — and went to the sponsor with three options: slip the date, cut scope, or run a phased release. We chose phased: the core went live on the date, the remaining 20% followed four weeks later. The sponsor later said the early, honest call was what saved the relationship. I learned that going red is not the failure; hiding it for three weeks is.",
+        },
+        {
+          angle: "Mitigation",
+          text: "A regulatory program went red when a key dependency — a third-party integration — failed its security review two months from the deadline. I had flagged it as a risk early, so the mitigation was already drafted: a manual workaround for the first release, with the integration to follow. We re-planned in a week, communicated the change to all stakeholders before the steering meeting, and hit the regulatory date with the workaround in place. The integration shipped six weeks later with no disruption. The risk register only works if you write the mitigation when you write the risk, not when it happens.",
+        },
+        {
+          angle: "Escalation",
+          text: "On a multi-team program, one workstream lead kept reporting green while their milestones slipped. I verified it myself from the dashboard — two milestones missed, no recovery plan. I escalated to the sponsor with the evidence and a proposed change of lead, and we made the change within a week. The workstream recovered and delivered two weeks late instead of the two months it was heading for. It was an uncomfortable conversation, but a program manager who will not escalate on evidence is just a reporter. I would do it again, and earlier.",
+        },
+      ]),
       q("pg4", "How do you manage stakeholders who disagree?", "Stakeholders", "Interests first, a shared decision frame, pre-wiring.", ["stakeholder", "align", "conflict", "sponsor", "decision", "communicate"]),
       q("pg5", "How do you handle scope change mid-program?", "Change", "Impact assessment, change control, and a visible trade-off.", ["scope", "change control", "impact", "trade-off", "approved", "baseline"]),
       q("pg6", "How do you measure whether a program succeeded?", "Benefits", "Benefits realisation, not just on-time delivery.", ["benefits", "outcome", "kpi", "value", "adoption", "measured"]),
