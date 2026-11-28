@@ -262,6 +262,14 @@ a {
   font-weight: 600;
 }
 
+/* Learn-it panel under a sub-70 answer */
+.learn-panel {
+  background: var(--ipc-surface-muted);
+  border: 1px solid var(--ipc-border);
+  border-left: 4px solid var(--ipc-accent);
+  border-radius: 0.5rem;
+}
+
 /* Print: only the cheat sheet prints */
 @media print {
   body {

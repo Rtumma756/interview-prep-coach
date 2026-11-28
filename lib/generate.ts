@@ -4,6 +4,7 @@
 import { ARCHETYPES, type Archetype } from "./library";
 import type {
   AnswerScore,
+  ClearSheet,
   DailyDrill,
   First30Week,
   Plan,
@@ -511,6 +512,150 @@ export function scoreAnswer(
       : `Try this shape: "Situation: [one line of context]. Task: [what was yours to do]. Action: [the 2–3 steps you took — use ${question.keywords.slice(0, 3).join(", ")}]. Result: [one number — what changed]." Then add the line: "What I would do differently next time is…" — interviewers love that.`;
 
   return { score, strengths, gaps, rewrite, wordCount };
+}
+
+// ---- Learn-and-retry loop: clear sheet + follow-up questions ----
+// Correct = score >= 70, needs work = score < 70. The rubric above is
+// unchanged; these builders only turn a sub-70 score into study material.
+
+export const PASS_SCORE = 70;
+
+/** Rating label for one area, from its average score and answered count. */
+export function areaRatingLabel(avg: number | null, answered: number): string {
+  if (answered === 0 || avg === null) return "Not yet practised";
+  if (avg >= 80) return "Strong";
+  if (avg >= 60) return "Developing";
+  return "Needs work";
+}
+
+/** Plain-language readiness verdict from the overall readiness percentage. */
+export function readinessVerdict(readiness: number): string {
+  if (readiness >= 85) return "Ready";
+  if (readiness >= 70) return "Nearly ready";
+  if (readiness >= 50) return "Getting there";
+  return "Not yet ready";
+}
+
+/** Find the plan pillar that best matches a question's category, if any. */
+function pillarForCategory(plan: Plan, category: string): Plan["pillars"][number] | null {
+  const catWords = category.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
+  let best: Plan["pillars"][number] | null = null;
+  let bestHits = 0;
+  for (const p of plan.pillars) {
+    const name = p.name.toLowerCase();
+    const hits = catWords.filter((w) => name.includes(w)).length;
+    if (hits > bestHits) {
+      bestHits = hits;
+      best = p;
+    }
+  }
+  return bestHits > 0 ? best : null;
+}
+
+/**
+ * Build the quick clear sheet for a wrong answer: the concept it missed,
+ * the key points a strong answer must hit, and the shape of a good answer.
+ * Short enough to read in under a minute. Derived from the question's
+ * whatToShow, the score's gaps, and the matching pillar — no new data.
+ */
+export function buildClearSheet(
+  question: PrepQuestion,
+  gaps: string[],
+  plan: Plan,
+): ClearSheet {
+  const pillar = pillarForCategory(plan, question.category);
+  const concept = pillar
+    ? `${question.whatToShow} In this area (${pillar.name}), the expert move is: ${pillar.expert}`
+    : question.whatToShow;
+
+  // The gaps already say what to fix, in plain language — turn each into a
+  // "must hit" point, and add the role-language point from the keywords.
+  const keyPoints = gaps.slice(0, 4).map((g) => g.replace(/\.$/, ""));
+  if (keyPoints.length < 5) {
+    keyPoints.push(
+      `Use the role's language: ${question.keywords.slice(0, 3).join(", ")}.`,
+    );
+  }
+  const uniquePoints = [...new Set(keyPoints)].slice(0, 5);
+
+  const outline = [
+    "Situation — one line of context: where, when, who was involved.",
+    "Task — what was yours to do, in one sentence.",
+    `Action — the 2–3 steps you took (lean on: ${question.keywords.slice(0, 3).join(", ")}).`,
+    "Result — one number: what changed, by how much, over what time.",
+    "Closer — what you would do differently next time.",
+  ];
+
+  return { concept, keyPoints: uniquePoints, outline };
+}
+
+function gapDrillText(gap: string, question: PrepQuestion): string {
+  const g = gap.toLowerCase();
+  if (g.includes("structure") || g.includes("situation")) {
+    return `Same example, told in order: retell your last answer in strict STAR order — Situation, Task, Action, Result. What do you add, and what do you cut?`;
+  }
+  if (g.includes("number") || g.includes("outcome")) {
+    return `Same example, with the numbers: answer the question again, but lead with the outcome — what changed, by how much, and over what time?`;
+  }
+  if (g.includes("concrete detail") || g.includes("too short")) {
+    return `Give a second, different example of ${question.category} — name the project, the people involved, and the exact decision you made.`;
+  }
+  if (g.includes("role's language")) {
+    return `Using the words ${question.keywords.slice(0, 3).join(", ")}, describe a time you handled ${question.category} at work.`;
+  }
+  return `Answer the question again, slower: one concrete example, in STAR order, ending with a number.`;
+}
+
+/**
+ * Build 1–2 follow-up questions for a sub-70 answer: one drill that targets
+ * the biggest gap, and one "sister" question in the same area. Follow-ups
+ * are new questions, never repeats — checked against the questions already
+ * in the list. Only base/tailored questions spawn follow-ups (follow-ups
+ * themselves do not, so the list cannot grow without bound).
+ */
+export function buildFollowUps(
+  question: PrepQuestion,
+  score: AnswerScore,
+  plan: Plan,
+  existing: PrepQuestion[],
+): PrepQuestion[] {
+  if (question.followUpFor) return [];
+  const seen = new Set(existing.map((q) => q.text.trim().toLowerCase()));
+  const out: PrepQuestion[] = [];
+  const firstGap = score.gaps[0] ?? "";
+
+  const drill: PrepQuestion = {
+    id: `f-${question.id}-1`,
+    text: gapDrillText(firstGap, question),
+    category: question.category,
+    whatToShow: `Fix the gap: ${firstGap.replace(/\.$/, "")}.`,
+    keywords: question.keywords,
+    followUpFor: question.id,
+  };
+  if (!seen.has(drill.text.trim().toLowerCase())) {
+    out.push(drill);
+    seen.add(drill.text.trim().toLowerCase());
+  }
+
+  // Sister question in the same area: the matching pillar's "talk" prompt,
+  // or a generic second-example prompt if no pillar matches.
+  const pillar = pillarForCategory(plan, question.category);
+  const sisterText = pillar
+    ? pillar.talk
+    : `Tell me about another situation that tested your ${question.category} — what did you do differently this time?`;
+  const sister: PrepQuestion = {
+    id: `f-${question.id}-2`,
+    text: sisterText,
+    category: question.category,
+    whatToShow: `A second example of ${question.category}, with a measurable outcome.`,
+    keywords: question.keywords,
+    followUpFor: question.id,
+  };
+  if (!seen.has(sister.text.trim().toLowerCase())) {
+    out.push(sister);
+  }
+
+  return out;
 }
 
 // ---- Daily drill: deterministic per date, tuned to the latest plan ----

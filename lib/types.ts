@@ -30,6 +30,8 @@ export interface PrepQuestion {
   keywords: string[];
   /** Human-readable note naming the user detail this question was tailored from, e.g. "Company: Canada Life". Absent for base archetype questions. */
   tailoredFrom?: string;
+  /** Set on follow-up questions: the id of the question they were generated for. */
+  followUpFor?: string;
 }
 
 export interface Drill {
@@ -82,6 +84,21 @@ export interface AnswerScore {
 export interface SavedAnswer {
   text: string;
   score: AnswerScore | null;
+  /** How many times this question has been attempted (retry counts up). */
+  attempts?: number;
+  /** Score of the previous attempt, kept so a retry that passes can show "Got it". */
+  prevScore?: number | null;
+  /** The gaps of the last sub-70 attempt — kept through a retry so the clear
+      sheet stays visible while the candidate re-answers. Cleared on a pass. */
+  learnFrom?: { score: number; gaps: string[] } | null;
+}
+
+/** A short "quick clear sheet" for a wrong answer: what was missed, what a
+    strong answer must hit, and the shape of a good answer. */
+export interface ClearSheet {
+  concept: string;
+  keyPoints: string[];
+  outline: string[];
 }
 
 export interface DailyDrill {
