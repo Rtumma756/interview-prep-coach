@@ -41,20 +41,23 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-/* ---- Realistic photographic background (Nov 29): job interview scene ----
-   Light mode only, behind a strong near-opaque scrim (92–94% page colour),
-   so the photo is visible mainly in the margins and never competes with
-   text. A photographic background needs a stronger scrim than the earlier
-   abstract wash (86–90%). Dark mode: image OFF — a photo over dark
-   surfaces would hurt readability, so dark keeps its plain background.
-   Background layer only: no layout, spacing or element changes; cards
-   keep their own surfaces. Mobile: attachment scroll (fixed is janky
-   on small screens). Print already forces a plain white background
-   (see @media print below). */
+/* ---- Realistic photographic background (Nov 29, visibility fix) ----
+   Light mode only, behind a light scrim (60% page colour), so the
+   interview scene stays clearly visible and recognisable while text
+   stays readable. Text mostly sits on opaque cards / the opaque hero;
+   the text that sits directly on the photo is dark body text (#1f2937),
+   which keeps >=4.5:1 contrast against the scrimmed photo even over
+   the photo's darkest pixels (measured: 0.60 scrim -> worst case
+   ~4.8:1 over a pure-black pixel). Dark mode: image OFF — a photo
+   over dark surfaces would hurt readability, so dark keeps its plain
+   background. Background layer only: no layout, spacing or element
+   changes; cards keep their own surfaces. Mobile: attachment scroll
+   (fixed is janky on small screens). Print already forces a plain
+   white background (see @media print below). */
 [data-bs-theme="light"] body {
   background-color: var(--ipc-bg);
   background-image:
-    linear-gradient(rgba(246, 247, 249, 0.92), rgba(246, 247, 249, 0.94)),
+    linear-gradient(rgba(246, 247, 249, 0.60), rgba(246, 247, 249, 0.60)),
     url("/bg-interview.jpg");
   background-size: cover;
   background-position: center top;
