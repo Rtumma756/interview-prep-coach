@@ -69,6 +69,28 @@ function fmtClock(totalSeconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+/**
+ * Headline and tools are derived LIVE from the plan's input — never read
+ * from the values baked into a saved plan. Plans saved before the round-1
+ * fixes carry a stale headline ("Senior Software Engineer") and generic
+ * archetype tools, while the saved-plan card and cheat-sheet heading (which
+ * already derive from the input) show the right role — that split is
+ * exactly what the re-test caught.
+ */
+function planHeadline(plan: Plan): string {
+  return `One-day prep plan for ${displayRole(plan.input)}${plan.input.company ? ` — ${plan.input.company}` : ""}`;
+}
+
+/** Stack tools for the plan's detected domain; archetype tools only when no stack matches. */
+function planTools(plan: Plan): string[] {
+  return detectDomain(plan.input.role, plan.input.focus)?.tools ?? plan.tools;
+}
+
+/** Repair a saved plan's baked headline/tools in place (same derivation). */
+function refreshPlan(p: Plan): Plan {
+  return { ...p, headline: planHeadline(p), tools: planTools(p) };
+}
+
 /* ---------- SVG visuals (no animation libraries) ---------- */
 
 function ProgressRing({ value, total, size = 76 }: { value: number; total: number; size?: number }) {
@@ -207,6 +229,10 @@ export default function Home() {
   const [view, setView] = useState<TopView>("practice");
   const [section, setSection] = useState<Section>("sprint");
   const [qIndex, setQIndex] = useState(0);
+  /** Question card to scroll to once the practice view has rendered it.
+   * Cross-view jumps (Daily Drill) park the target here; the PracticeView
+   * effect consumes it after mount. No fixed-delay setTimeout guess. */
+  const [pendingScroll, setPendingScroll] = useState<string | null>(null);
   const [openPillar, setOpenPillar] = useState<number | null>(0);
   const [search, setSearch] = useState("");
   const [timers, setTimers] = useState<Record<string, { left: number; running: boolean }>>({});
@@ -221,8 +247,10 @@ export default function Home() {
   const [formError, setFormError] = useState("");
 
   // Hydrate from localStorage (client only) + detect theme.
+  // Saved plans are refreshed on load so pre-fix plans get the derived
+  // headline and stack tools (see planHeadline/planTools above).
   useEffect(() => {
-    setPlans(load<Plan[]>(PLANS_KEY, []));
+    setPlans(load<Plan[]>(PLANS_KEY, []).map(refreshPlan));
     setAnswers(load(ANSWERS_KEY, {}));
     setExtras(load(EXTRAS_KEY, {}));
     setChecks(load(CHECKS_KEY, {}));
@@ -446,8 +474,12 @@ export default function Home() {
     });
   }
 
-  // Session summary retry: clear the scores of the 3 weakest questions and
-  // jump back to the weakest so the candidate can practise them again.
+  // "Practice weakest again": navigate to the weakest scored question.
+  // It NEVER clears answers or scores — the round-1 version called
+  // handleRetry on the 3 weakest questions, which silently wiped every
+  // recorded answer/score (a data-loss regression: readiness 3% → 0%,
+  // session summary gone, no way back). Clearing a single answer lives
+  // only on that question's own "Try this question again" control.
   function retryWeakest(plan: Plan) {
     const questions = displayedQuestions(plan);
     const scored = questions
@@ -457,13 +489,7 @@ export default function Home() {
       )
       .sort((a, b) => a.s - b.s);
     if (scored.length === 0) return;
-    const weakest = scored.slice(0, 3);
-    for (const w of weakest) handleRetry(plan, w.qq.id);
-    setQIndex(weakest[0].i);
-    // Instant, not smooth: the caller scrolls to the weakest card right
-    // after, and a smooth scroll-to-top still animating would fight it
-    // and land the view mid-list.
-    window.scrollTo({ top: 0 });
+    setQIndex(scored[0].i);
   }
 
   function timerKey(planId: string, drillIdx: number) {
@@ -506,16 +532,11 @@ export default function Home() {
     setOpenPlanId(latestPlan.id);
     setView("practice");
     setQIndex(idx >= 0 ? idx : 0);
-    // Instant, not smooth: the delayed scroll to the drill question below
-    // would otherwise fight the scroll-to-top animation and land mid-list.
     window.scrollTo({ top: 0 });
-    if (idx >= 0) {
-      window.setTimeout(() => {
-        document
-          .getElementById(`q-${questions[idx].id}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 200);
-    }
+    // Park the target card id: the PracticeView effect scrolls to it once
+    // the cards have mounted. (Round 1 used a 200ms setTimeout + smooth
+    // scroll, which fought the scroll-to-top and landed on the wrong card.)
+    if (idx >= 0) setPendingScroll(questions[idx].id);
   };
 
   return (
@@ -583,6 +604,8 @@ export default function Home() {
                 handleScore={handleScore}
                 handleRetry={handleRetry}
                 retryWeakest={retryWeakest}
+                pendingScroll={pendingScroll}
+                onPendingScrollDone={() => setPendingScroll(null)}
                 onOpenPlan={() => setView("plan")}
                 onBack={() => setOpenPlanId(null)}
               />
@@ -937,8 +960,8 @@ function PlanView(props: PlanViewProps) {
       </button>
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
         <div>
-          <h1 className="section-title h3 mb-1">{plan.headline}</h1>
-          <p className="text-muted mb-0">{plan.archetype} · Interview {plan.input.timing}</p>
+          <h1 className="section-title h3 mb-1">{planHeadline(plan)}</h1>
+          <p className="text-muted mb-0">{displayRole(plan.input)} · Interview {plan.input.timing}</p>
         </div>
         <div className="d-flex gap-2 flex-wrap">
           <span className="badge badge-soft">{plan.input.level}</span>
@@ -1107,7 +1130,7 @@ function PlanView(props: PlanViewProps) {
           <div className="card p-4 mb-4">
             <h2 className="section-title h5">Tools they will expect you to know</h2>
             <div className="d-flex flex-wrap gap-2">
-              {plan.tools.map((t, i) => (
+              {planTools(plan).map((t, i) => (
                 <span key={i} className="badge badge-soft fs-6">
                   {t}
                 </span>
@@ -1514,6 +1537,9 @@ interface PracticeViewProps {
   handleScore: (plan: Plan, qId: string) => void;
   handleRetry: (plan: Plan, qId: string) => void;
   retryWeakest: (plan: Plan) => void;
+  /** Card id parked by a cross-view jump (Daily Drill); null when none. */
+  pendingScroll: string | null;
+  onPendingScrollDone: () => void;
   onOpenPlan: () => void;
   onBack: () => void;
 }
@@ -1524,6 +1550,12 @@ function PracticeView(props: PracticeViewProps) {
   const safeIndex = Math.min(props.qIndex, Math.max(0, total - 1));
   const q = questions[safeIndex];
   const scored = scoredCountForList(props.answers, plan.id, questions);
+  // Base questions only: follow-ups appended by the learn-and-retry loop
+  // do NOT count toward the total — otherwise readiness drops just because
+  // a follow-up was added, which is not a real regression. The session
+  // summary and list header use the same base total so the panels agree.
+  const baseTotal = plan.questions.length;
+  const baseScored = scoredCountForList(props.answers, plan.id, plan.questions);
   // Technical domain for this plan (stored at generation; re-detected for
   // plans saved before domains existed).
   const domainLabel =
@@ -1535,7 +1567,7 @@ function PracticeView(props: PracticeViewProps) {
   // Full list is the default — answer any question in any order, free-flow.
   const [listView, setListView] = useState(true);
 
-  const allScored = total > 0 && scored === total;
+  const allScored = baseTotal > 0 && baseScored === baseTotal;
 
   // Per-area aggregates: questions are grouped by their category.
   const areas = useMemo(() => {
@@ -1559,12 +1591,6 @@ function PracticeView(props: PracticeViewProps) {
       .sort((a, b) => (a.avg ?? -1) - (b.avg ?? -1));
   }, [questions, plan.id, props.answers]);
 
-  // Base questions only: follow-ups appended by the learn-and-retry loop
-  // do NOT count toward the total — otherwise readiness drops just because
-  // a follow-up was added, which is not a real regression.
-  const baseTotal = plan.questions.length;
-  const baseScored = scoredCountForList(props.answers, plan.id, plan.questions);
-
   // Readiness = average of the per-area averages, penalised for unanswered
   // base questions (multiplied by the share of base questions answered).
   // Areas with no scored question yet do not count toward the average.
@@ -1578,11 +1604,13 @@ function PracticeView(props: PracticeViewProps) {
   }, [areas, baseScored, baseTotal]);
 
   // Session summary: shown as soon as anything is scored, not only when
-  // every question is done — the breakdown lists the answered questions;
-  // the rest count as still to practise.
+  // every question is done — the breakdown lists the answered BASE
+  // questions; follow-ups are retries of a base question, so they do not
+  // add to the answered/total counts (keeps the summary's total at the
+  // same base count the readiness panel uses).
   const summary = useMemo(() => {
     if (scored === 0) return null;
-    const rows = questions
+    const rows = plan.questions
       .map((qq, i) => ({
         i,
         q: qq,
@@ -1611,7 +1639,7 @@ function PracticeView(props: PracticeViewProps) {
       strongest: catAvgs[0],
       weakest: catAvgs[catAvgs.length - 1],
       answered: rows.length,
-      unanswered: total - rows.length,
+      unanswered: baseTotal - rows.length,
     };
   }, [scored, questions, plan, props.answers]);
 
@@ -1684,15 +1712,41 @@ function PracticeView(props: PracticeViewProps) {
       : null;
   }, [questions, plan, props.answers]);
 
-  /** Scroll a question card into view after the re-render settles, so the
-   * landing spot is the card itself — not a few cards up or down. */
-  function scrollToQuestionCard(id: string, delay = 120) {
-    window.setTimeout(() => {
-      document
-        .getElementById(`q-${id}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, delay);
+  /** Scroll a question card exactly to the top of the viewport.
+   * Instant, not smooth: the round-1 smooth scroll was interrupted by the
+   * competing scroll-to-top animation and by re-renders, landing mid-list
+   * (jump Q23 → Q16, drill Q4 → Q3). The sticky navbar is handled by
+   * .question-card's scroll-margin-top (90px). A rAF re-check corrects the
+   * position once if layout shifted after the scroll (fonts, panels). */
+  function scrollToQuestionCard(id: string) {
+    const el = document.getElementById(`q-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "auto", block: "start" });
+    requestAnimationFrame(() => {
+      const top = el.getBoundingClientRect().top;
+      if (top < 70 || top > 160) {
+        el.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+    });
   }
+
+  /** Consume a parked cross-view jump (Daily Drill) once the cards exist. */
+  useEffect(() => {
+    if (!props.pendingScroll) return;
+    const id = props.pendingScroll;
+    if (!questions.some((qq) => qq.id === id)) {
+      // Stale target (different plan) — drop it rather than scrolling nowhere.
+      props.onPendingScrollDone();
+      return;
+    }
+    const el = document.getElementById(`q-${id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "auto", block: "start" });
+      props.onPendingScrollDone();
+    }
+    // Card not rendered yet: leave it parked; this effect re-runs when
+    // `questions` changes (view mount, follow-ups appended).
+  }, [props.pendingScroll, questions]);
 
   /** Jump to a question: in list view scroll to its card, otherwise show it. */
   function jumpToQuestion(i: number) {
@@ -1700,21 +1754,23 @@ function PracticeView(props: PracticeViewProps) {
     if (listView) {
       scrollToQuestionCard(questions[i].id);
     } else {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     }
   }
 
-  /** "Practice weakest again": clear the 3 weakest scores, then go to the weakest. */
+  /** "Practice weakest again": go to the weakest scored question.
+   * Navigation only — retryWeakest never clears anything (see Home). */
   function handleRetryWeakest() {
     const weakest = questions
       .map((qq, i) => ({ i, id: qq.id, s: props.answers[plan.id]?.[qq.id]?.score?.score }))
       .filter((x): x is { i: number; id: string; s: number } => typeof x.s === "number")
       .sort((a, b) => a.s - b.s)[0];
+    if (!weakest) return;
     props.retryWeakest(plan);
-    if (listView && weakest) {
-      // retryWeakest jumps to the top instantly; bring the weakest card
-      // into view after the list has re-rendered.
-      scrollToQuestionCard(weakest.id, 200);
+    if (listView) {
+      scrollToQuestionCard(weakest.id);
+    } else {
+      window.scrollTo({ top: 0, behavior: "auto" });
     }
   }
 
@@ -1767,9 +1823,9 @@ function PracticeView(props: PracticeViewProps) {
       </button>
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-1">
         <div>
-          <h1 className="section-title h3 mb-1">{plan.headline}</h1>
+          <h1 className="section-title h3 mb-1">{planHeadline(plan)}</h1>
           <p className="text-muted mb-0">
-            {plan.archetype} · Interview {plan.input.timing} ·{" "}
+            {displayRole(plan.input)} · Interview {plan.input.timing} ·{" "}
             <button
               type="button"
               className="btn btn-link p-0 align-baseline"
@@ -1928,7 +1984,7 @@ function PracticeView(props: PracticeViewProps) {
             </div>
             {listView && (
               <span className="text-muted small">
-                {scored} of {total} answered
+                {baseScored} of {baseTotal} answered
                 {scoredAvg !== null ? ` · average ${scoredAvg}/100` : ""}
                 {" · "}answer any question, in any order
               </span>
@@ -1940,8 +1996,8 @@ function PracticeView(props: PracticeViewProps) {
               <h2 className="section-title h4">Your session summary</h2>
               <p className="text-muted">
                 {allScored
-                  ? `All ${total} questions answered and scored.`
-                  : `${summary.answered} of ${total} answered so far — average ${summary.overall}/100. ${summary.unanswered} still to practise.`}
+                  ? `All ${baseTotal} questions answered and scored.`
+                  : `${summary.answered} of ${baseTotal} answered so far — average ${summary.overall}/100. ${summary.unanswered} still to practise.`}
               </p>
               <div className="row g-4 align-items-center">
                 <div className="col-md-4">
@@ -2077,7 +2133,7 @@ function CheatSheetSection({ plan }: { plan: Plan }) {
             {plan.input.company ? ` · ${plan.input.company}` : ""}
           </h2>
           <p className="text-muted small mb-3">
-            Interview {plan.input.timing} · {plan.archetype}
+            Interview {plan.input.timing} · {displayRole(plan.input)}
           </p>
           <ol className="mb-0">
             {plan.cheatSheet.map((c, i) => (
@@ -2103,7 +2159,7 @@ function CheatSheetSection({ plan }: { plan: Plan }) {
           ))}
           <hr />
           <p className="mb-0 small text-muted">
-            Must-know tools: {plan.tools.join(" · ")}
+            Must-know tools: {planTools(plan).join(" · ")}
           </p>
         </div>
       </div>
