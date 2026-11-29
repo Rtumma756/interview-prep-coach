@@ -7,6 +7,8 @@ import { detectDomain } from "../lib/domains";
 import { buildExamples } from "../lib/examples";
 import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
 import LiveVoiceAnswer from "../components/LiveVoiceAnswer";
+import Genie from "../components/Genie";
+import { buildGenieContext } from "../lib/genie";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "../lib/speech";
 
 const PLANS_KEY = "ipc-plans-v1";
@@ -579,6 +581,13 @@ export default function Home() {
   const dailyDrill: DailyDrill = useMemo(
     () => buildDailyDrill(latestPlan),
     [latestPlan],
+  );
+
+  // Genie (floating prep helper) reads the same live state — plans and
+  // scored answers — so its answers use the app's real numbers.
+  const genieCtx = useMemo(
+    () => buildGenieContext(plans, answers),
+    [plans, answers],
   );
 
   const filteredPlans = useMemo(() => {
@@ -1221,6 +1230,8 @@ export default function Home() {
           </span>
         </details>
       </footer>
+
+      <Genie ctx={genieCtx} />
     </div>
   );
 }

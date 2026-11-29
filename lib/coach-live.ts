@@ -185,10 +185,21 @@ function isRateLimitError(e: unknown): boolean {
   return /429|RESOURCE_EXHAUSTED|quota|exceeded/i.test(msg);
 }
 
+export type LiveToolHandler = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<unknown>;
+
 export interface CoachLiveOptions {
   fetchToken: () => Promise<LiveFetchTokenResult>;
   systemInstruction: string;
   callbacks: LiveEngineCallbacks;
+  /** Function tools for the session (Genie Talk only — the answer
+   * capture uses liveTools(), i.e. none). Executed client-side
+   * against already-loaded app data; zero extra API cost. */
+  tools?: Tool[];
+  /** Handler for a function tool call. Absent for answer capture. */
+  onToolCall?: LiveToolHandler;
   /** Idle auto-end override (tests only) — defaults to LIVE_IDLE_END_MS. */
   idleMs?: number;
 }
@@ -261,6 +272,15 @@ export class CoachLiveSession {
     }
   }
 
+  /** Genie Talk: push a fresh data snapshot into the running session
+   * (no new turn), so the model answers from current numbers when the
+   * app's data changes mid-conversation. Same channel as
+   * sendInstruction — this is only a named entry point so the Genie
+   * panel reads clearly. */
+  pushSnapshot(snapshotText: string) {
+    this.sendInstruction(snapshotText);
+  }
+
   /** Start the session: token -> mic -> Live connect. */
   async start(): Promise<void> {
     if (this.ended) return;
@@ -310,7 +330,7 @@ export class CoachLiveSession {
     const config: Record<string, unknown> = {
       responseModalities: [Modality.AUDIO],
       systemInstruction: this.opts.systemInstruction,
-      tools: [] as Tool[],
+      tools: this.opts.tools ?? ([] as Tool[]),
       sessionResumption: resumptionHandle ? { handle: resumptionHandle } : {},
       inputAudioTranscription: {},
       outputAudioTranscription: {},
@@ -365,6 +385,10 @@ export class CoachLiveSession {
       void this.reconnectWithResumption();
       return;
     }
+    if (msg.toolCall?.functionCalls?.length) {
+      this.touchActivity();
+      void this.handleToolCalls(msg.toolCall.functionCalls);
+    }
     if (content?.inputTranscription?.text) {
       const text = content.inputTranscription.text;
       this.touchActivity();
@@ -398,6 +422,40 @@ export class CoachLiveSession {
     }
     if (content?.turnComplete) {
       this.finishTurn();
+    }
+  }
+
+  /** Execute function tool calls client-side and return the results
+   * to the model. Only used by Genie Talk (answer capture declares no
+   * tools, so this never runs there). */
+  private async handleToolCalls(
+    calls: Array<{ id?: string; name?: string; args?: Record<string, unknown> }>,
+  ) {
+    if (!this.opts.onToolCall) return;
+    const responses: Array<{ id?: string; name?: string; response?: Record<string, unknown> }> = [];
+    for (const call of calls) {
+      if (!call.name) continue;
+      try {
+        const result = await this.opts.onToolCall(call.name, call.args ?? {});
+        responses.push({
+          id: call.id,
+          name: call.name,
+          response: { output: result as Record<string, unknown> },
+        });
+      } catch {
+        responses.push({
+          id: call.id,
+          name: call.name,
+          response: { error: "tool failed" },
+        });
+      }
+    }
+    if (responses.length && this.session && !this.ended) {
+      try {
+        this.session.sendToolResponse({ functionResponses: responses });
+      } catch {
+        /* session closing — the turn will end on its own */
+      }
     }
   }
 
