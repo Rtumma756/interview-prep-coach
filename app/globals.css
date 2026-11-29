@@ -296,3 +296,58 @@ a {
     display: none !important;
   }
 }
+
+/* ---- UI clean-up pass (Nov 29): step carousels + mobile-first ---- */
+html,
+body {
+  overflow-x: clip;
+}
+
+.ipc-carousel {
+  touch-action: pan-y;
+}
+.ipc-carousel:focus-visible {
+  outline: 2px solid var(--ipc-primary);
+  outline-offset: 2px;
+}
+.ipc-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid var(--ipc-primary);
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ipc-dot.active {
+  background: var(--ipc-primary);
+}
+
+/* Mobile: short screens, usable tap targets, no horizontal overflow. */
+@media (max-width: 576px) {
+  .btn {
+    min-height: 44px;
+  }
+  .btn-sm {
+    min-height: 40px;
+  }
+  .ipc-dot {
+    width: 14px;
+    height: 14px;
+  }
+  .hero h1 {
+    font-size: 1.6rem;
+  }
+  .container {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .card {
+    border-radius: 0.75rem;
+  }
+}
+.ipc-carousel-wrap:focus-visible {
+  outline: 2px solid var(--ipc-primary);
+  outline-offset: 2px;
+}

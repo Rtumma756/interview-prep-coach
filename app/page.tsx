@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ARCHETYPES } from "../lib/library";
 import { buildClearSheet, buildDailyDrill, buildFollowUps, displayRole, generatePlan, PASS_SCORE, areaRatingLabel, aspectCounts, aspectFor, managerCheckFor, readinessVerdict, scoreAnswer } from "../lib/generate";
 import { detectDomain } from "../lib/domains";
@@ -211,6 +211,202 @@ function StepFlow({
         );
       })}
     </div>
+  );
+}
+
+/* ---------- Shared step carousel (same pattern as the Exam Prep
+   dashboard redesign, cfa-level-i-prep c2b3db4): one thing at a time,
+   Previous/Next buttons, clickable dots, touch swipe on mobile,
+   arrow keys on desktop. Arrow keys are ignored while typing in a
+   field, so they never fight the answer box. ---------- */
+
+function StepCarousel({
+  label,
+  total,
+  index,
+  onChange,
+  title,
+  children,
+}: {
+  label: string;
+  total: number;
+  index: number;
+  onChange: (i: number) => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const touchXRef = useRef<number | null>(null);
+  const next = () => onChange(Math.min(index + 1, total - 1));
+  const prev = () => onChange(Math.max(index - 1, 0));
+  function onTouchStart(e: React.TouchEvent) {
+    touchXRef.current = e.touches[0].clientX;
+  }
+  function onTouchEnd(e: React.TouchEvent) {
+    if (touchXRef.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchXRef.current;
+    touchXRef.current = null;
+    if (Math.abs(dx) < 50) return;
+    if (dx < 0) next();
+    else prev();
+  }
+  function onKeyDown(e: React.KeyboardEvent) {
+    const t = e.target as HTMLElement | null;
+    if (
+      t &&
+      (t.tagName === "TEXTAREA" ||
+        t.tagName === "INPUT" ||
+        t.tagName === "SELECT" ||
+        t.isContentEditable)
+    )
+      return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      next();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      prev();
+    }
+  }
+  return (
+    // Key handler lives on the outer wrapper so arrow keys work from the
+    // nav buttons and dots too (they sit outside the swipe area). The
+    // guard still ignores arrows while typing in a field.
+    <div onKeyDown={onKeyDown} tabIndex={0} className="ipc-carousel-wrap">
+      <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
+        <h2 className="h5 mb-0" data-testid="carousel-title">
+          {title}
+        </h2>
+        <span className="small text-muted">Swipe, or use Next &rarr;</span>
+      </div>
+      <div
+        className="ipc-carousel"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label={`${label} \u2014 step ${index + 1} of ${total}`}
+      >
+        {children}
+      </div>
+      <div className="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2 no-print">
+        <button
+          type="button"
+          className="btn btn-outline-primary"
+          onClick={prev}
+          disabled={index === 0}
+          aria-label="Previous"
+          data-testid="carousel-prev"
+        >
+          &larr; Previous
+        </button>
+        <div
+          className="d-flex gap-2 align-items-center flex-wrap"
+          role="tablist"
+          aria-label={`Choose ${label} step`}
+        >
+          {Array.from({ length: total }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              className={`ipc-dot ${i === index ? "active" : ""}`}
+              onClick={() => onChange(i)}
+              aria-label={`${label} \u2014 ${i + 1} of ${total}`}
+              aria-current={i === index ? "true" : undefined}
+              data-testid="carousel-dot"
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={next}
+          disabled={index >= total - 1}
+          aria-label="Next"
+          data-testid="carousel-next"
+        >
+          Next &rarr;
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Per-area average scores as a small horizontal bar chart (visual, not
+ * a grid of text). The row text keeps the "Category \u00b7 average N/100"
+ * wording the session panels have always shown. */
+function AreaBars({
+  areas,
+}: {
+  areas: { cat: string; total: number; answered: number; avg: number | null }[];
+}) {
+  return (
+    <svg
+      viewBox={`0 0 360 ${areas.length * 30 + 8}`}
+      width="100%"
+      role="img"
+      aria-label="Per-area average scores"
+      data-testid="area-bars"
+    >
+      {areas.map((a, i) => {
+        const y = 8 + i * 30;
+        const w = a.avg !== null ? (a.avg / 100) * 175 : 0;
+        const color =
+          a.avg === null
+            ? "var(--ipc-border)"
+            : a.avg >= 70
+              ? "var(--ipc-accent)"
+              : a.avg >= 50
+                ? "var(--ipc-warn)"
+                : "var(--ipc-danger)";
+        return (
+          <g key={a.cat}>
+            <text x="0" y={y + 11} fontSize="11" fill="var(--ipc-text)">
+              {a.cat}
+            </text>
+            <rect x="128" y={y} width="175" height="12" rx="6" fill="var(--ipc-border)" opacity="0.45" />
+            <rect x="128" y={y} width={w} height="12" rx="6" fill={color} />
+            <text x="310" y={y + 11} fontSize="11" fontWeight="700" fill="var(--ipc-text)">
+              {a.avg !== null ? `\u00b7 average ${a.avg}/100` : "\u00b7 not yet scored"}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** How it works, as a 3-node diagram instead of a paragraph list. */
+function HowItWorksDiagram() {
+  const nodes = [
+    { x: 60, label: "Role", sub: "type it in" },
+    { x: 180, label: "Practise", sub: "answer + score" },
+    { x: 300, label: "Plan", sub: "sprint + drills" },
+  ];
+  return (
+    <svg
+      viewBox="0 0 360 96"
+      width="100%"
+      role="img"
+      aria-label="How it works: enter your role, practise questions, follow your plan"
+      data-testid="how-it-works-diagram"
+    >
+      <line x1="84" y1="32" x2="156" y2="32" stroke="var(--ipc-primary)" strokeWidth="2" />
+      <line x1="204" y1="32" x2="276" y2="32" stroke="var(--ipc-primary)" strokeWidth="2" />
+      {nodes.map((n, i) => (
+        <g key={n.label}>
+          <circle cx={n.x} cy="32" r="24" fill="var(--ipc-primary)" />
+          <text x={n.x} y="37" textAnchor="middle" fontSize="16" fontWeight="800" fill="#fff">
+            {i + 1}
+          </text>
+          <text x={n.x} y="72" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--ipc-text)">
+            {n.label}
+          </text>
+          <text x={n.x} y="88" textAnchor="middle" fontSize="11" fill="var(--ipc-muted)">
+            {n.sub}
+          </text>
+        </g>
+      ))}
+    </svg>
   );
 }
 
@@ -664,27 +860,29 @@ export default function Home() {
         ) : (
           <>
             <section className="hero p-4 p-md-5 mb-4">
-              <h1>Get ready for any role — in one day.</h1>
-              <p className="lead mb-3">
-                Key in the role and start practising straight away: answer questions, get
-                scored instantly, and learn from every miss — a quick clear sheet, follow-up
-                questions on the gap, and a retry until it lands. Your readiness score climbs
-                as you improve. The full one-day plan (sprint, pillars, drills, cheat sheet)
-                sits on the “My plan” tab when you want it.
-              </p>
-              <div className="d-flex gap-2 flex-wrap">
-                <span className="badge bg-light text-dark">12 role guides built in</span>
-                <span className="badge bg-light text-dark">Questions tailored to your details</span>
-                <span className="badge bg-light text-dark">Learn from wrong answers · Voice answers · No account · No AI API · Free</span>
-              </div>
+              <h1>Interview practice that scores you — in one day.</h1>
+              <p className="lead mb-3">Type your role, practise questions, get scored.</p>
+              <button
+                type="button"
+                className="btn btn-light btn-lg"
+                data-testid="get-started"
+                onClick={() => {
+                  document
+                    .getElementById("role-form")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  document.getElementById("role")?.focus({ preventScroll: true });
+                }}
+              >
+                Get started
+              </button>
             </section>
 
             <div className="row g-4">
               <div className="col-lg-7">
-                <div className="card p-4">
+                <div className="card p-4" id="role-form">
                   <h2 className="section-title h4">Build your practice set</h2>
                   <p className="text-muted small">
-                    Takes about 30 seconds. Your questions and answers save in this browser — no account needed.
+                    30 seconds. No account — saved in this browser.
                   </p>
                   <form onSubmit={handleGenerate}>
                     <div className="mb-3">
@@ -831,25 +1029,10 @@ export default function Home() {
 
                 <div className="card p-4">
                   <h2 className="section-title h5">How it works</h2>
-                  <ol className="mb-0 ps-3">
-                    <li className="mb-2">
-                      <strong>Role:</strong> tell us the role, level, and timing.
-                    </li>
-                    <li className="mb-2">
-                      <strong>Practice:</strong> answer questions in any order and get scored
-                      instantly. Score under 70 and you get a quick clear sheet, follow-up
-                      questions on the gap, and a retry — your readiness score updates as you
-                      improve.
-                    </li>
-                    <li className="mb-2">
-                      <strong>Plan:</strong> your hour-blocked sprint, the work pillars, and
-                      hands-on drills live on the “My plan” tab.
-                    </li>
-                    <li>
-                      <strong>Cheat sheet:</strong> print the one-pager and your first-30-days
-                      plan for interview morning.
-                    </li>
-                  </ol>
+                  <HowItWorksDiagram />
+                  <p className="text-muted small mb-0">
+                    Role in, practice out, plan ready — cheat sheet included.
+                  </p>
                 </div>
               </div>
             </div>
@@ -875,11 +1058,7 @@ export default function Home() {
               </div>
               {plans.length === 0 ? (
                 <div className="card p-4 text-center">
-                  <p className="h5">No plans yet — your first one takes 30 seconds.</p>
-                  <p className="text-muted mb-0">
-                    Pick a role above and we will build your day: sprint, pillars, questions,
-                    drills, and cheat sheet.
-                  </p>
+                  <p className="mb-0">No plans yet — pick a role above.</p>
                 </div>
               ) : filteredPlans.length === 0 ? (
                 <div className="card p-4 text-center">
@@ -946,14 +1125,19 @@ export default function Home() {
       </main>
 
       <footer className="container pb-5">
-        <p className="footer-note">
-          Built-in role library — no AI API, no account, no data leaves your browser. Plans and
-          answers save in localStorage on this device. Voice answers use your browser&apos;s
-          built-in speech recognition (Chrome/Safari); typing always works too. Questions adapt:
-          a score under 70 gets a quick clear sheet, follow-up questions on the gap, and a retry —
-          your readiness score updates as you improve. A prep coach, not a guarantee — and not
-          advice for any specific employer.
+        <p className="footer-note mb-1">
+          A prep coach, not a guarantee — and not advice for any specific employer.
         </p>
+        <details className="footer-note">
+          <summary>Learn more</summary>
+          <span>
+            Built-in role library — no AI API, no account, no data leaves your browser. Plans and
+            answers save in localStorage on this device. Voice answers use your browser&apos;s
+            built-in speech recognition (Chrome/Safari); typing always works too. Questions adapt:
+            a score under 70 gets a quick clear sheet, follow-up questions on the gap, and a retry —
+            your readiness score updates as you improve.
+          </span>
+        </details>
       </footer>
     </div>
   );
@@ -980,6 +1164,21 @@ function PlanView(props: PlanViewProps) {
   const { plan, section, setSection } = props;
   const doneBlocks = (props.checks[plan.id] ?? []).filter(Boolean).length;
   const totalBlocks = plan.timeline.length;
+  // One block / pillar / drill at a time — each section is a carousel.
+  const [sprintIdx, setSprintIdx] = useState(0);
+  const [pillarIdx, setPillarIdx] = useState(0);
+  const [drillIdx, setDrillIdx] = useState(0);
+  const sprintTotal = 1 + plan.timeline.length + 1;
+  const pillarTotal = plan.pillars.length + 4;
+  const safeSprintIdx = Math.min(sprintIdx, sprintTotal - 1);
+  const safePillarIdx = Math.min(pillarIdx, pillarTotal - 1);
+  const safeDrillIdx = Math.min(drillIdx, Math.max(0, plan.drills.length - 1));
+  function goSection(next: Section) {
+    setSection(next);
+    setSprintIdx(0);
+    setPillarIdx(0);
+    setDrillIdx(0);
+  }
 
   const navItems: { id: Section; label: string; hint: string }[] = [
     { id: "sprint", label: "Sprint", hint: `${doneBlocks}/${totalBlocks} blocks` },
@@ -1011,7 +1210,7 @@ function PlanView(props: PlanViewProps) {
             key={n.id}
             type="button"
             className={`btn btn-outline-primary tab-btn ${section === n.id ? "active" : ""}`}
-            onClick={() => setSection(n.id)}
+            onClick={() => goSection(n.id)}
           >
             {n.label} <span className="small opacity-75">· {n.hint}</span>
           </button>
@@ -1019,249 +1218,263 @@ function PlanView(props: PlanViewProps) {
       </div>
 
       {section === "sprint" && (
-        <div className="fade-in">
-          <div className="card p-4 mb-4">
-            <div className="d-flex align-items-center gap-4 flex-wrap">
-              <ProgressRing value={doneBlocks} total={totalBlocks} />
-              <div className="flex-grow-1" style={{ minWidth: 220 }}>
-                <h2 className="section-title h5 mb-1">Your one-day sprint</h2>
-                <p className="text-muted mb-2">
-                  {doneBlocks} of {totalBlocks} blocks done. Check each block off as you finish
-                  it — your progress saves automatically.
-                </p>
-                <div
-                  className="progress"
-                  role="progressbar"
-                  aria-valuenow={doneBlocks}
-                  aria-valuemin={0}
-                  aria-valuemax={totalBlocks}
-                  aria-label="Sprint progress"
-                >
+        <StepCarousel
+          label="Sprint"
+          total={sprintTotal}
+          index={safeSprintIdx}
+          onChange={setSprintIdx}
+          title={
+            safeSprintIdx === 0
+              ? `Your one-day sprint \u2014 1 of ${sprintTotal}`
+              : safeSprintIdx <= totalBlocks
+                ? `${plan.timeline[safeSprintIdx - 1].block} \u2014 ${safeSprintIdx + 1} of ${sprintTotal}`
+                : `A day in the life \u2014 ${sprintTotal} of ${sprintTotal}`
+          }
+        >
+          {safeSprintIdx === 0 ? (
+            <div className="card p-4 fade-in">
+              <div className="d-flex align-items-center gap-4 flex-wrap">
+                <ProgressRing value={doneBlocks} total={totalBlocks} />
+                <div className="flex-grow-1" style={{ minWidth: 220 }}>
+                  <h2 className="section-title h5 mb-1">Your one-day sprint</h2>
+                  <p className="text-muted mb-2">
+                    {doneBlocks} of {totalBlocks} blocks done — check each off as you finish it.
+                  </p>
                   <div
-                    className="progress-bar"
-                    style={{
-                      width: `${totalBlocks ? (doneBlocks / totalBlocks) * 100 : 0}%`,
-                      transition: "width 0.5s ease",
-                    }}
-                  />
+                    className="progress"
+                    role="progressbar"
+                    aria-valuenow={doneBlocks}
+                    aria-valuemin={0}
+                    aria-valuemax={totalBlocks}
+                    aria-label="Sprint progress"
+                  >
+                    <div
+                      className="progress-bar"
+                      style={{
+                        width: `${totalBlocks ? (doneBlocks / totalBlocks) * 100 : 0}%`,
+                        transition: "width 0.5s ease",
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-
-          <div className="card p-3 mb-4">
-            {plan.timeline.map((b, i) => {
+          ) : safeSprintIdx <= totalBlocks ? (
+            (() => {
+              const b = plan.timeline[safeSprintIdx - 1];
+              const i = safeSprintIdx - 1;
               const done = !!props.checks[plan.id]?.[i];
               return (
-                <div
-                  key={i}
-                  className={`checklist-item d-flex gap-3 p-3 ${done ? "done" : ""}`}
-                  onClick={() => props.toggleCheck(plan.id, i)}
-                  role="checkbox"
-                  aria-checked={done}
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === " " || e.key === "Enter") {
-                      e.preventDefault();
-                      props.toggleCheck(plan.id, i);
-                    }
-                  }}
-                >
-                  <input
-                    className="form-check-input mt-1 flex-shrink-0"
-                    type="checkbox"
-                    checked={done}
-                    onChange={() => props.toggleCheck(plan.id, i)}
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label={`Mark block ${i + 1} done`}
-                  />
-                  <div>
-                    <div className="d-flex flex-wrap gap-2 align-items-baseline">
-                      <span className="badge badge-soft">{b.time}</span>
-                      <strong className="checklist-label">{b.block}</strong>
+                <div className="card p-4 fade-in">
+                  <div
+                    className={`checklist-item d-flex gap-3 p-2 ${done ? "done" : ""}`}
+                    onClick={() => props.toggleCheck(plan.id, i)}
+                    role="checkbox"
+                    aria-checked={done}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === " " || e.key === "Enter") {
+                        e.preventDefault();
+                        props.toggleCheck(plan.id, i);
+                      }
+                    }}
+                  >
+                    <input
+                      className="form-check-input mt-1 flex-shrink-0"
+                      type="checkbox"
+                      checked={done}
+                      onChange={() => props.toggleCheck(plan.id, i)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`Mark block ${i + 1} done`}
+                    />
+                    <div>
+                      <div className="d-flex flex-wrap gap-2 align-items-baseline">
+                        <span className="badge badge-soft">{b.time}</span>
+                        <strong className="checklist-label">{b.block}</strong>
+                      </div>
+                      <p className="mb-1 small">{b.detail}</p>
+                      <p className="mb-0 small text-muted">
+                        <strong>Done looks like:</strong> {b.deliverable}
+                      </p>
                     </div>
-                    <p className="mb-1 small">{b.detail}</p>
-                    <p className="mb-0 small text-muted">
-                      <strong>Done looks like:</strong> {b.deliverable}
-                    </p>
                   </div>
                 </div>
               );
-            })}
-          </div>
-
-          <div className="card p-4">
-            <h2 className="section-title h5">A day in the life of this role</h2>
-            <ul className="mb-0">
-              {plan.dayInLife.map((d, i) => (
-                <li key={i} className="mb-1">
-                  {d}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+            })()
+          ) : (
+            <div className="card p-4 fade-in">
+              <h2 className="section-title h5">A day in the life of this role</h2>
+              <ul className="mb-0">
+                {plan.dayInLife.map((d, i) => (
+                  <li key={i} className="mb-1">
+                    {d}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </StepCarousel>
       )}
 
       {section === "pillars" && (
-        <div className="fade-in">
-          <div className="mb-4">
-            {plan.pillars.map((p, i) => {
-              const open = props.openPillar === i;
+        <StepCarousel
+          label="Pillars"
+          total={pillarTotal}
+          index={safePillarIdx}
+          onChange={setPillarIdx}
+          title={
+            safePillarIdx < plan.pillars.length
+              ? `${plan.pillars[safePillarIdx].name} \u2014 ${safePillarIdx + 1} of ${pillarTotal}`
+              : safePillarIdx === plan.pillars.length
+                ? `Must-know concepts \u2014 ${safePillarIdx + 1} of ${pillarTotal}`
+                : safePillarIdx === plan.pillars.length + 1
+                  ? `Tools \u2014 ${safePillarIdx + 1} of ${pillarTotal}`
+                  : safePillarIdx === plan.pillars.length + 2
+                    ? `Expert habits \u2014 ${safePillarIdx + 1} of ${pillarTotal}`
+                    : `Pitfalls to avoid \u2014 ${safePillarIdx + 1} of ${pillarTotal}`
+          }
+        >
+          {safePillarIdx < plan.pillars.length ? (
+            (() => {
+              const p = plan.pillars[safePillarIdx];
               return (
-                <div key={i} className="card pillar-card p-3 mb-3">
-                  <button
-                    type="button"
-                    className="btn btn-link text-start text-decoration-none p-0 w-100 d-flex justify-content-between align-items-center gap-2"
-                    onClick={() => props.setOpenPillar(open ? null : i)}
-                    aria-expanded={open}
-                  >
-                    <span className="fw-bold" style={{ color: "var(--ipc-text)" }}>
-                      {i + 1}. {p.name}
-                    </span>
-                    <span className="text-muted flex-shrink-0">{open ? "−" : "+"}</span>
-                  </button>
-                  <div className={`expandable ${open ? "open" : ""}`}>
-                    <div>
-                      <div className="pt-3">
-                        <p className="mb-2">
-                          <strong>What it is:</strong> {p.what}
-                        </p>
-                        <p className="mb-2">
-                          <strong>How experts do it:</strong> {p.expert}
-                        </p>
-                        <p className="mb-2">
-                          <strong>How to talk about it:</strong> {p.talk}
-                        </p>
-                        <p className="mb-0">
-                          <strong>Common mistakes:</strong>
-                        </p>
-                        <ul className="mb-0">
-                          {p.mistakes.map((m, j) => (
-                            <li key={j}>{m}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
+                <div className="card pillar-card p-4 fade-in">
+                  <h2 className="section-title h5 mb-3">
+                    {safePillarIdx + 1}. {p.name}
+                  </h2>
+                  <p className="mb-2">
+                    <strong>What it is:</strong> {p.what}
+                  </p>
+                  <p className="mb-2">
+                    <strong>How experts do it:</strong> {p.expert}
+                  </p>
+                  <p className="mb-2">
+                    <strong>How to talk about it:</strong> {p.talk}
+                  </p>
+                  <p className="mb-0">
+                    <strong>Common mistakes:</strong>
+                  </p>
+                  <ul className="mb-0">
+                    {p.mistakes.map((m, j) => (
+                      <li key={j}>{m}</li>
+                    ))}
+                  </ul>
                 </div>
               );
-            })}
-          </div>
-
-          <div className="card p-4 mb-4">
-            <h2 className="section-title h5">Must-know concepts</h2>
-            <div className="row g-3">
+            })()
+          ) : safePillarIdx === plan.pillars.length ? (
+            <div className="card p-4 fade-in">
+              <h2 className="section-title h5">Must-know concepts</h2>
               {plan.concepts.map((c, i) => (
-                <div key={i} className="col-md-6">
-                  <p className="mb-0">
-                    <strong>{c.term}:</strong> {c.plain}
-                  </p>
-                </div>
+                <p key={i} className="mb-2">
+                  <strong>{c.term}:</strong> {c.plain}
+                </p>
               ))}
             </div>
-          </div>
-
-          <div className="card p-4 mb-4">
-            <h2 className="section-title h5">Tools they will expect you to know</h2>
-            <div className="d-flex flex-wrap gap-2">
-              {planTools(plan).map((t, i) => (
-                <span key={i} className="badge badge-soft fs-6">
-                  {t}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="row g-4">
-            <div className="col-md-6">
-              <div className="card p-4 h-100">
-                <h2 className="section-title h5">Expert habits</h2>
-                <ul className="mb-0">
-                  {plan.habits.map((h, i) => (
-                    <li key={i} className="mb-1">
-                      {h}
-                    </li>
-                  ))}
-                </ul>
+          ) : safePillarIdx === plan.pillars.length + 1 ? (
+            <div className="card p-4 fade-in">
+              <h2 className="section-title h5">Tools they will expect you to know</h2>
+              <div className="d-flex flex-wrap gap-2">
+                {planTools(plan).map((t, i) => (
+                  <span key={i} className="badge badge-soft fs-6">
+                    {t}
+                  </span>
+                ))}
               </div>
             </div>
-            <div className="col-md-6">
-              <div className="card p-4 h-100">
-                <h2 className="section-title h5">Pitfalls to avoid</h2>
-                <ul className="mb-0">
-                  {plan.pitfalls.map((p, i) => (
-                    <li key={i} className="mb-1">
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          ) : safePillarIdx === plan.pillars.length + 2 ? (
+            <div className="card p-4 fade-in">
+              <h2 className="section-title h5">Expert habits</h2>
+              <ul className="mb-0">
+                {plan.habits.map((h, i) => (
+                  <li key={i} className="mb-1">
+                    {h}
+                  </li>
+                ))}
+              </ul>
             </div>
-          </div>
-        </div>
+          ) : (
+            <div className="card p-4 fade-in">
+              <h2 className="section-title h5">Pitfalls to avoid</h2>
+              <ul className="mb-0">
+                {plan.pitfalls.map((p, i) => (
+                  <li key={i} className="mb-1">
+                    {p}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </StepCarousel>
       )}
 
       {section === "drills" && (
-        <div className="row g-3 fade-in">
-          {plan.drills.map((d, i) => {
+        <StepCarousel
+          label="Drills"
+          total={plan.drills.length}
+          index={safeDrillIdx}
+          onChange={setDrillIdx}
+          title={`${plan.drills[safeDrillIdx]?.title ?? "Drill"} \u2014 ${safeDrillIdx + 1} of ${plan.drills.length}`}
+        >
+          {(() => {
+            const d = plan.drills[safeDrillIdx];
+            const i = safeDrillIdx;
+            if (!d) return null;
             const key = `${plan.id}-${i}`;
             const t = props.timers[key];
             const left = t ? t.left : d.minutes * 60;
             const running = !!t?.running;
             const finished = !!t && t.left === 0;
             return (
-              <div key={i} className="col-md-6">
-                <div className="card drill-card p-4 h-100">
-                  <div className="d-flex justify-content-between align-items-start gap-2">
-                    <h3 className="section-title h5 mb-1">{d.title}</h3>
-                    <span className="badge badge-soft flex-shrink-0">{d.minutes} min</span>
-                  </div>
-                  <p className="mb-2">{d.task}</p>
-                  <p className="text-muted small mb-3">
-                    <strong>Deliverable:</strong> {d.deliverable}
-                  </p>
-                  <div className="d-flex align-items-center gap-3 mt-auto flex-wrap">
-                    <span className="timer-display" aria-label="Drill timer">
-                      {fmtClock(left)}
-                    </span>
-                    <div className="d-flex gap-2">
-                      {running ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-warning"
-                          onClick={() => props.pauseTimer(plan.id, i)}
-                        >
-                          Pause
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => props.startTimer(plan.id, i, d.minutes)}
-                        >
-                          {t && left < d.minutes * 60 ? "Resume" : "Start timer"}
-                        </button>
-                      )}
+              <div className="card drill-card p-4 fade-in">
+                <div className="d-flex justify-content-between align-items-start gap-2">
+                  <h3 className="section-title h5 mb-1">{d.title}</h3>
+                  <span className="badge badge-soft flex-shrink-0">{d.minutes} min</span>
+                </div>
+                <p className="mb-2">{d.task}</p>
+                <p className="text-muted small mb-3">
+                  <strong>Deliverable:</strong> {d.deliverable}
+                </p>
+                <div className="d-flex align-items-center gap-3 mt-auto flex-wrap">
+                  <span className="timer-display" aria-label="Drill timer">
+                    {fmtClock(left)}
+                  </span>
+                  <div className="d-flex gap-2">
+                    {running ? (
                       <button
                         type="button"
-                        className="btn btn-sm btn-outline-secondary"
-                        onClick={() => props.resetTimer(plan.id, i, d.minutes)}
+                        className="btn btn-sm btn-warning"
+                        onClick={() => props.pauseTimer(plan.id, i)}
                       >
-                        Reset
+                        Pause
                       </button>
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => props.startTimer(plan.id, i, d.minutes)}
+                      >
+                        {t && left < d.minutes * 60 ? "Resume" : "Start timer"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      onClick={() => props.resetTimer(plan.id, i, d.minutes)}
+                    >
+                      Reset
+                    </button>
                   </div>
-                  {finished && (
-                    <div className="alert alert-success mt-3 mb-0 py-2" role="status">
-                      Time&apos;s up — nice work. Talk through your deliverable out loud once.
-                    </div>
-                  )}
                 </div>
+                {finished && (
+                  <div className="alert alert-success mt-3 mb-0 py-2" role="status">
+                    Time&apos;s up — nice work. Talk through your deliverable out loud once.
+                  </div>
+                )}
               </div>
             );
-          })}
-        </div>
+          })()}
+        </StepCarousel>
       )}
 
       {section === "cheatsheet" && <CheatSheetSection plan={plan} />}
@@ -1584,6 +1797,21 @@ function PracticeView(props: PracticeViewProps) {
   const total = questions.length;
   const safeIndex = Math.min(props.qIndex, Math.max(0, total - 1));
   const q = questions[safeIndex];
+  /** Carousel step: 0 = readiness overview, 1..total = questions[step - 1]. */
+  const [step, setStep] = useState(0);
+  const safeStep = Math.min(step, total);
+  /** Move the carousel; keeps qIndex in sync so the question card, the
+   * dots and the drill jump all agree on the current question. */
+  function goToStep(n: number) {
+    const c = Math.max(0, Math.min(n, total));
+    setStep(c);
+    if (c > 0) props.setQIndex(c - 1);
+  }
+  // A different plan starts back at the overview.
+  useEffect(() => {
+    setStep(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.id]);
   // Scored count, base questions only: follow-ups appended by the
   // learn-and-retry loop do NOT count toward any total or average —
   // otherwise readiness drops and averages drift just because a follow-up
@@ -1601,8 +1829,9 @@ function PracticeView(props: PracticeViewProps) {
   // count, so the candidate can see at a glance that all angles are covered.
   const mix = aspectCounts(questions);
 
-  // Full list is the default — answer any question in any order, free-flow.
-  const [listView, setListView] = useState(true);
+  // Step-by-step carousel is the default — one thing at a time.
+  // "Full list" is still there for free-flow answering in any order.
+  const [listView, setListView] = useState(false);
 
   const allScored = baseTotal > 0 && baseScored === baseTotal;
 
@@ -1782,6 +2011,16 @@ function PracticeView(props: PracticeViewProps) {
       props.onPendingScrollDone();
       return;
     }
+    if (!listView) {
+      // Carousel mode: show the drill question as its step.
+      const idx = questions.findIndex((qq) => qq.id === id);
+      if (idx >= 0) {
+        setStep(idx + 1);
+        props.setQIndex(idx);
+      }
+      props.onPendingScrollDone();
+      return;
+    }
     const el = document.getElementById(`q-${id}`);
     if (el) {
       // Instant: see scrollToQuestionCard — Bootstrap's smooth
@@ -1791,7 +2030,7 @@ function PracticeView(props: PracticeViewProps) {
     }
     // Card not rendered yet: leave it parked; this effect re-runs when
     // `questions` changes (view mount, follow-ups appended).
-  }, [props.pendingScroll, questions]);
+  }, [props.pendingScroll, questions, listView]);
 
   /** Jump to a question: in list view scroll to its card, otherwise show it. */
   function jumpToQuestion(i: number) {
@@ -1799,7 +2038,7 @@ function PracticeView(props: PracticeViewProps) {
     if (listView) {
       scrollToQuestionCard(questions[i].id);
     } else {
-      window.scrollTo({ top: 0, behavior: "auto" });
+      goToStep(i + 1);
     }
   }
 
@@ -1813,7 +2052,7 @@ function PracticeView(props: PracticeViewProps) {
     if (listView) {
       scrollToQuestionCard(target.id);
     } else {
-      window.scrollTo({ top: 0, behavior: "auto" });
+      goToStep(questions.indexOf(target) + 1);
     }
   }
 
@@ -1895,6 +2134,38 @@ function PracticeView(props: PracticeViewProps) {
         )}
       </p>
 
+      <div
+        className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print"
+        role="group"
+        aria-label="Question layout"
+      >
+            <div className="btn-group btn-group-sm">
+              <button
+                type="button"
+                className={`btn btn-outline-primary ${listView ? "active" : ""}`}
+                onClick={() => setListView(true)}
+              >
+                Full list
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline-primary ${!listView ? "active" : ""}`}
+                onClick={() => { setStep(safeIndex + 1); setListView(false); }}
+              >
+                One by one
+              </button>
+            </div>
+            {listView && (
+              <span className="text-muted small">
+                {baseScored} of {baseTotal} answered
+                {scoredAvg !== null ? ` · average ${scoredAvg}/100` : ""}
+                {" · "}answer any question, in any order
+              </span>
+            )}
+          </div>
+
+      {listView ? (
+        <>
       {/* Interview readiness */}
       <div className="card p-4 mb-3 mt-3">
         <div className="row g-4 align-items-center">
@@ -2004,36 +2275,6 @@ function PracticeView(props: PracticeViewProps) {
         </div>
       </div>
 
-      <div
-        className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print"
-        role="group"
-        aria-label="Question layout"
-      >
-            <div className="btn-group btn-group-sm">
-              <button
-                type="button"
-                className={`btn btn-outline-primary ${listView ? "active" : ""}`}
-                onClick={() => setListView(true)}
-              >
-                Full list
-              </button>
-              <button
-                type="button"
-                className={`btn btn-outline-primary ${!listView ? "active" : ""}`}
-                onClick={() => setListView(false)}
-              >
-                One by one
-              </button>
-            </div>
-            {listView && (
-              <span className="text-muted small">
-                {baseScored} of {baseTotal} answered
-                {scoredAvg !== null ? ` · average ${scoredAvg}/100` : ""}
-                {" · "}answer any question, in any order
-              </span>
-            )}
-          </div>
-
           {summary && (
             <div className="card p-4 mb-3 fade-in" role="status">
               <h2 className="section-title h4">Your session summary</h2>
@@ -2142,6 +2383,141 @@ function PracticeView(props: PracticeViewProps) {
               </>
             )
           )}
+        </>
+      ) : (
+        <StepCarousel
+          label="Practice"
+          total={total + 1}
+          index={safeStep}
+          onChange={goToStep}
+          title={
+            safeStep === 0
+              ? `Readiness \u2014 1 of ${total + 1}`
+              : `Question ${safeStep} of ${total}`
+          }
+        >
+          {safeStep === 0 ? (
+            <div className="fade-in">
+              {/* Readiness — one short line, not a paragraph */}
+              <div className="card p-4 mb-3">
+                <div className="row g-4 align-items-center">
+                  <div className="col-md-3 text-center">
+                    <div className="display-5 fw-bold">{readiness.pct}%</div>
+                    <div className="fw-semibold">{readinessVerdict(readiness.pct)}</div>
+                    <div className="text-muted small">interview readiness</div>
+                  </div>
+                  <div className="col-md-9">
+                    <div
+                      className="progress mb-2"
+                      role="progressbar"
+                      aria-valuenow={readiness.pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Interview readiness"
+                    >
+                      <div
+                        className="progress-bar"
+                        style={{ width: `${readiness.pct}%`, transition: "width 0.5s ease" }}
+                      />
+                    </div>
+                    <p className="text-muted small mb-2">
+                      {baseScored} of {baseTotal} answered · {readiness.areasPractised} of{" "}
+                      {areas.length} areas practised · learned at 70+.
+                    </p>
+                    {focusNext.length > 0 && (
+                      <>
+                        <h3 className="section-title h6 mb-1">Focus next</h3>
+                        <ul className="mb-0">
+                          {focusNext.slice(0, 3).map((f) => (
+                            <li key={f.area.cat} className="mb-1">
+                              <strong>{f.area.cat}</strong> (
+                              {areaRatingLabel(f.area.avg, f.area.answered)}) —{" "}
+                              <button
+                                type="button"
+                                className="btn btn-link p-0 align-baseline text-start"
+                                onClick={() => jumpToQuestion(f.weakestIndex)}
+                              >
+                                {f.weakestQ.text}
+                              </button>
+                              <br />
+                              <span className="text-muted small">Fix this: {f.fix}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    {scored > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-outline-primary btn-sm mt-2 no-print"
+                        onClick={handleRetryWeakest}
+                      >
+                        Practice weakest again
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Your areas — bar chart, one short row per area */}
+              <div className="card p-4 mb-3">
+                <h2 className="section-title h5 mb-3">Your areas</h2>
+                <AreaBars areas={areas} />
+                <p className="text-muted small mb-0 mt-2">
+                  {areas.filter((a) => a.avg !== null).length} of {areas.length} areas scored
+                  so far.
+                </p>
+              </div>
+
+              {summary && (
+                <div className="card p-4 mb-3 fade-in" role="status">
+                  <h2 className="section-title h4">Your session summary</h2>
+                  <p className="text-muted">
+                    {allScored
+                      ? `All ${baseTotal} questions answered and scored.`
+                      : `${summary.answered} of ${baseTotal} answered so far — average ${summary.overall}/100. ${summary.unanswered} still to practise.`}
+                  </p>
+                  <div className="row g-4 align-items-center">
+                    <div className="col-md-4">
+                      <ScoreGauge score={summary.overall} />
+                      <p className="text-center text-muted small mb-0">overall average</p>
+                    </div>
+                    <div className="col-md-8">
+                      <p className="mb-1">
+                        <strong>Strongest area:</strong> {summary.strongest.cat} (
+                        {summary.strongest.avg}/100)
+                      </p>
+                      <p className="mb-3">
+                        <strong>Weakest area:</strong> {summary.weakest.cat} ({summary.weakest.avg}
+                        /100)
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleRetryWeakest}
+                      >
+                        Practice weakest again
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            q && (
+              <div className="fade-in">
+                <QuestionCard
+                  {...questionCardProps(q, safeIndex)}
+                  onNext={
+                    safeStep < total ? () => goToStep(safeStep + 1) : undefined
+                  }
+                  isLast={safeStep === total}
+                />
+              </div>
+            )
+          )}
+        </StepCarousel>
+      )}
     </div>
   );
 }
