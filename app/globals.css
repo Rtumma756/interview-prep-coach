@@ -305,6 +305,50 @@ body {
 
 .ipc-carousel {
   touch-action: pan-y;
+  cursor: grab;
+}
+/* While a pointer drag is in progress, nothing inside the carousel may
+   be text-selected (the drag advances the carousel instead). */
+.ipc-carousel.ipc-dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ipc-carousel.ipc-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* "Your areas" rows (Practice Readiness step): the area name flexes and
+   wraps, the status never breaks mid-phrase, the bar is on its own line —
+   so the full "· not yet scored" / "· average N/100" text always fits,
+   at desktop and 390px widths (the old fixed-width SVG clipped it). */
+.area-bar-row {
+  margin-bottom: 12px;
+}
+.area-bar-row:last-child {
+  margin-bottom: 0;
+}
+.area-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.area-bar-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.area-bar-status {
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.area-bar-row .progress {
+  height: 12px;
 }
 .ipc-carousel:focus-visible {
   outline: 2px solid var(--ipc-primary);

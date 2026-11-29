@@ -249,6 +249,67 @@ function StepCarousel({
     if (dx < 0) next();
     else prev();
   }
+  // Pointer drag (mouse / trackpad / pen): a drag across a card advances
+  // the carousel instead of selecting its text. Touch is excluded here —
+  // touch swipes are already handled by onTouchStart/onTouchEnd above,
+  // and handling both would advance two steps per swipe. Drags that start
+  // on a form control, button or link are left alone so taps, typing and
+  // the mic/score controls keep working; a drag that ends on a control
+  // has its click suppressed so a swipe across a button never also clicks it.
+  const dragRef = useRef({ x: 0, y: 0, active: false, moved: false });
+  const suppressClickRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  function onPointerDown(e: React.PointerEvent) {
+    if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+    if (e.button !== 0) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t.closest("input, textarea, select, button, a")) return;
+    dragRef.current = { x: e.clientX, y: e.clientY, active: true, moved: false };
+    setDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Pointer capture is best-effort (e.g. synthetic events in tests).
+    }
+  }
+  function onPointerMove(e: React.PointerEvent) {
+    const d = dragRef.current;
+    if (!d.active) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+      d.moved = true;
+      // Clear any selection the drag started, so no text stays highlighted.
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+    }
+  }
+  function onPointerUp(e: React.PointerEvent) {
+    const d = dragRef.current;
+    if (!d.active) return;
+    const dx = e.clientX - d.x;
+    dragRef.current = { x: 0, y: 0, active: false, moved: false };
+    setDragging(false);
+    if (d.moved && Math.abs(dx) >= 50) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 350);
+      if (dx < 0) next();
+      else prev();
+    }
+  }
+  function onPointerCancel() {
+    dragRef.current = { x: 0, y: 0, active: false, moved: false };
+    setDragging(false);
+  }
+  function onClickCapture(e: React.MouseEvent) {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
   function onKeyDown(e: React.KeyboardEvent) {
     const t = e.target as HTMLElement | null;
     if (
@@ -276,12 +337,17 @@ function StepCarousel({
         <h2 className="h5 mb-0" data-testid="carousel-title">
           {title}
         </h2>
-        <span className="small text-muted">Swipe, or use Next &rarr;</span>
+        <span className="small text-muted">Drag, swipe, or use Next &rarr;</span>
       </div>
       <div
-        className="ipc-carousel"
+        className={`ipc-carousel${dragging ? " ipc-dragging" : ""}`}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onClickCapture={onClickCapture}
         role="region"
         aria-roledescription="carousel"
         aria-label={`${label} \u2014 step ${index + 1} of ${total}`}
@@ -331,25 +397,24 @@ function StepCarousel({
   );
 }
 
-/** Per-area average scores as a small horizontal bar chart (visual, not
- * a grid of text). The row text keeps the "Category \u00b7 average N/100"
- * wording the session panels have always shown. */
+/** Per-area average scores as small horizontal bars (visual, not a grid
+ * of text). The row text keeps the "Category \u00b7 average N/100" wording
+ * the session panels have always shown.
+ *
+ * Previously an SVG with a fixed 360-wide viewBox: the status text starts
+ * at x=310, so "\u00b7 not yet scored" ran past the right edge and was
+ * clipped (live, twice), and long area names collided with the bar. HTML
+ * rows wrap instead of clipping: the name flexes and wraps, the status
+ * never wraps mid-phrase, and the bar sits on its own line — full text
+ * at desktop and 390px widths. */
 function AreaBars({
   areas,
 }: {
   areas: { cat: string; total: number; answered: number; avg: number | null }[];
 }) {
   return (
-    <svg
-      viewBox={`0 0 360 ${areas.length * 30 + 8}`}
-      width="100%"
-      role="img"
-      aria-label="Per-area average scores"
-      data-testid="area-bars"
-    >
-      {areas.map((a, i) => {
-        const y = 8 + i * 30;
-        const w = a.avg !== null ? (a.avg / 100) * 175 : 0;
+    <div aria-label="Per-area average scores" data-testid="area-bars">
+      {areas.map((a) => {
         const color =
           a.avg === null
             ? "var(--ipc-border)"
@@ -359,19 +424,30 @@ function AreaBars({
                 ? "var(--ipc-warn)"
                 : "var(--ipc-danger)";
         return (
-          <g key={a.cat}>
-            <text x="0" y={y + 11} fontSize="11" fill="var(--ipc-text)">
-              {a.cat}
-            </text>
-            <rect x="128" y={y} width="175" height="12" rx="6" fill="var(--ipc-border)" opacity="0.45" />
-            <rect x="128" y={y} width={w} height="12" rx="6" fill={color} />
-            <text x="310" y={y + 11} fontSize="11" fontWeight="700" fill="var(--ipc-text)">
-              {a.avg !== null ? `\u00b7 average ${a.avg}/100` : "\u00b7 not yet scored"}
-            </text>
-          </g>
+          <div key={a.cat} className="area-bar-row" data-testid="area-bar-row">
+            <div className="area-bar-head">
+              <span className="area-bar-name">{a.cat}</span>
+              <span className="area-bar-status">
+                {a.avg !== null ? `\u00b7 average ${a.avg}/100` : "\u00b7 not yet scored"}
+              </span>
+            </div>
+            <div
+              className="progress"
+              role="progressbar"
+              aria-valuenow={a.avg ?? 0}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`${a.cat} average score`}
+            >
+              <div
+                className="progress-bar"
+                style={{ width: `${a.avg ?? 0}%`, backgroundColor: color }}
+              />
+            </div>
+          </div>
         );
       })}
-    </svg>
+    </div>
   );
 }
 
@@ -1169,10 +1245,24 @@ function PlanView(props: PlanViewProps) {
   const [pillarIdx, setPillarIdx] = useState(0);
   const [drillIdx, setDrillIdx] = useState(0);
   const sprintTotal = 1 + plan.timeline.length + 1;
+  // Pillars carousel steps = one step per pillar + 4 summary steps
+  // (Must-know concepts, Tools, Expert habits, Pitfalls to avoid).
   const pillarTotal = plan.pillars.length + 4;
   const safeSprintIdx = Math.min(sprintIdx, sprintTotal - 1);
   const safePillarIdx = Math.min(pillarIdx, pillarTotal - 1);
   const safeDrillIdx = Math.min(drillIdx, Math.max(0, plan.drills.length - 1));
+  // A different plan starts every carousel back at step 1. Without this,
+  // the indices survive a plan change while this view stays mounted, so
+  // opening another plan's Pillars could land mid-carousel (e.g. on the
+  // Must-know concepts step) instead of on the first pillar — the one
+  // stale-state gap in this view (PracticeView already resets on plan.id).
+  // Section switches also reset via goSection below; tab switches remount.
+  useEffect(() => {
+    setSprintIdx(0);
+    setPillarIdx(0);
+    setDrillIdx(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.id]);
   function goSection(next: Section) {
     setSection(next);
     setSprintIdx(0);
@@ -1182,7 +1272,10 @@ function PlanView(props: PlanViewProps) {
 
   const navItems: { id: Section; label: string; hint: string }[] = [
     { id: "sprint", label: "Sprint", hint: `${doneBlocks}/${totalBlocks} blocks` },
-    { id: "pillars", label: "Pillars", hint: `${plan.pillars.length} pillars` },
+    // The Pillars carousel has pillarTotal steps, not plan.pillars.length:
+    // the old "${plan.pillars.length} pillars" hint said 4 while the
+    // carousel has 8 steps. Derived from pillarTotal, never hardcoded.
+    { id: "pillars", label: "Pillars", hint: `${pillarTotal} steps` },
     { id: "drills", label: "Drills", hint: `${plan.drills.length} drills` },
     { id: "cheatsheet", label: "Cheat sheet", hint: "Print-ready" },
   ];
