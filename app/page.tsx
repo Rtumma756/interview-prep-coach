@@ -474,22 +474,53 @@ export default function Home() {
     });
   }
 
-  // "Practice weakest again": navigate to the weakest scored question.
-  // It NEVER clears answers or scores — the round-1 version called
-  // handleRetry on the 3 weakest questions, which silently wiped every
-  // recorded answer/score (a data-loss regression: readiness 3% → 0%,
-  // session summary gone, no way back). Clearing a single answer lives
-  // only on that question's own "Try this question again" control.
-  function retryWeakest(plan: Plan) {
-    const questions = displayedQuestions(plan);
-    const scored = questions
-      .map((qq, i) => ({ qq, i, s: answers[plan.id]?.[qq.id]?.score?.score }))
-      .filter((x): x is { qq: PrepQuestion; i: number; s: number } =>
-        typeof x.s === "number",
-      )
+  // "Practice weakest again": navigate to the WEAKEST AREA's weakest
+  // question. Weakest area = lowest per-area average among areas with at
+  // least one score — the same definition the session summary uses for its
+  // "Weakest area", so the button lands where the summary says is weakest.
+  // Within that area: the lowest-scored base question; if none scored yet,
+  // the first unanswered one. Base questions only — follow-ups are retries
+  // of a base question. Returns the target question (or null) so the caller
+  // can scroll to it. It NEVER clears answers or scores — the round-1
+  // version called handleRetry on the 3 weakest questions, which silently
+  // wiped every recorded answer/score (a data-loss regression: readiness
+  // 3% → 0%, session summary gone, no way back). Clearing a single answer
+  // lives only on that question's own "Try this question again" control.
+  function retryWeakest(plan: Plan): PrepQuestion | null {
+    const base = plan.questions;
+    const byCat = new Map<string, number[]>();
+    for (const qq of base) {
+      const s = answers[plan.id]?.[qq.id]?.score?.score;
+      if (typeof s === "number") {
+        const arr = byCat.get(qq.category) ?? [];
+        arr.push(s);
+        byCat.set(qq.category, arr);
+      }
+    }
+    if (byCat.size === 0) return null;
+    // Same ordering as the session summary's weakest area: sort by average
+    // DESCENDING and take the last entry, so ties resolve identically in
+    // both places and the button lands in the area the summary names.
+    const catAvgs = [...byCat.entries()]
+      .map(([cat, scores]) => ({
+        cat,
+        avg: scores.reduce((a, s) => a + s, 0) / scores.length,
+      }))
+      .sort((a, b) => b.avg - a.avg);
+    const weakestCat = catAvgs[catAvgs.length - 1].cat;
+    const inArea = base.filter((qq) => qq.category === weakestCat);
+    const scoredInArea = inArea
+      .map((qq) => ({ qq, s: answers[plan.id]?.[qq.id]?.score?.score }))
+      .filter((x): x is { qq: PrepQuestion; s: number } => typeof x.s === "number")
       .sort((a, b) => a.s - b.s);
-    if (scored.length === 0) return;
-    setQIndex(scored[0].i);
+    const target =
+      scoredInArea[0]?.qq ??
+      inArea.find((qq) => !answers[plan.id]?.[qq.id]?.score) ??
+      inArea[0] ??
+      null;
+    if (!target) return null;
+    setQIndex(displayedQuestions(plan).indexOf(target));
+    return target;
   }
 
   function timerKey(planId: string, drillIdx: number) {
@@ -532,7 +563,11 @@ export default function Home() {
     setOpenPlanId(latestPlan.id);
     setView("practice");
     setQIndex(idx >= 0 ? idx : 0);
-    window.scrollTo({ top: 0 });
+    // Instant, not the default smooth scroll: the pending-scroll effect
+    // below scrolls to the drill card as soon as it mounts, and a smooth
+    // scroll-to-top still animating would fight it (see
+    // scrollToQuestionCard for why "auto" animates here).
+    window.scrollTo({ top: 0, behavior: "instant" });
     // Park the target card id: the PracticeView effect scrolls to it once
     // the cards have mounted. (Round 1 used a 200ms setTimeout + smooth
     // scroll, which fought the scroll-to-top and landed on the wrong card.)
@@ -1536,7 +1571,7 @@ interface PracticeViewProps {
   appendAnswerText: (planId: string, qId: string, chunk: string) => void;
   handleScore: (plan: Plan, qId: string) => void;
   handleRetry: (plan: Plan, qId: string) => void;
-  retryWeakest: (plan: Plan) => void;
+  retryWeakest: (plan: Plan) => PrepQuestion | null;
   /** Card id parked by a cross-view jump (Daily Drill); null when none. */
   pendingScroll: string | null;
   onPendingScrollDone: () => void;
@@ -1549,13 +1584,15 @@ function PracticeView(props: PracticeViewProps) {
   const total = questions.length;
   const safeIndex = Math.min(props.qIndex, Math.max(0, total - 1));
   const q = questions[safeIndex];
-  const scored = scoredCountForList(props.answers, plan.id, questions);
-  // Base questions only: follow-ups appended by the learn-and-retry loop
-  // do NOT count toward the total — otherwise readiness drops just because
-  // a follow-up was added, which is not a real regression. The session
-  // summary and list header use the same base total so the panels agree.
+  // Scored count, base questions only: follow-ups appended by the
+  // learn-and-retry loop do NOT count toward any total or average —
+  // otherwise readiness drops and averages drift just because a follow-up
+  // was added, which is not a real regression. The session summary, list
+  // header, area cards and readiness all use this same base-only set so
+  // the panels agree with each other.
+  const scored = scoredCountForList(props.answers, plan.id, plan.questions);
   const baseTotal = plan.questions.length;
-  const baseScored = scoredCountForList(props.answers, plan.id, plan.questions);
+  const baseScored = scored; // same base-only count; alias kept for readability
   // Technical domain for this plan (stored at generation; re-detected for
   // plans saved before domains existed).
   const domainLabel =
@@ -1569,10 +1606,12 @@ function PracticeView(props: PracticeViewProps) {
 
   const allScored = baseTotal > 0 && baseScored === baseTotal;
 
-  // Per-area aggregates: questions are grouped by their category.
+  // Per-area aggregates, BASE questions only (see the note on `scored`
+  // above): a follow-up's score must not change an area's average or
+  // answered count, or the area cards disagree with the session summary.
   const areas = useMemo(() => {
     const byCat = new Map<string, { total: number; scores: number[] }>();
-    for (const qq of questions) {
+    for (const qq of plan.questions) {
       const entry = byCat.get(qq.category) ?? { total: 0, scores: [] };
       entry.total += 1;
       const s = props.answers[plan.id]?.[qq.id]?.score?.score;
@@ -1589,7 +1628,7 @@ function PracticeView(props: PracticeViewProps) {
           : null,
       }))
       .sort((a, b) => (a.avg ?? -1) - (b.avg ?? -1));
-  }, [questions, plan.id, props.answers]);
+  }, [plan.questions, plan.id, props.answers]);
 
   // Readiness = average of the per-area averages, penalised for unanswered
   // base questions (multiplied by the share of base questions answered).
@@ -1652,7 +1691,7 @@ function PracticeView(props: PracticeViewProps) {
     const areaEntries = areas
       .filter((a) => a.avg === null || a.avg < PASS_SCORE)
       .map((a) => {
-        const inArea = questions.filter((qq) => qq.category === a.cat);
+        const inArea = plan.questions.filter((qq) => qq.category === a.cat);
         const scoredInArea = inArea
           .map((qq) => ({
             qq,
@@ -1674,9 +1713,9 @@ function PracticeView(props: PracticeViewProps) {
         };
       });
     const targeted = new Set(areaEntries.map((e) => e.weakestQ.id));
-    const angleEntries = aspectCounts(questions)
+    const angleEntries = aspectCounts(plan.questions)
       .filter((m) => {
-        const answeredInAspect = questions.filter(
+        const answeredInAspect = plan.questions.filter(
           (qq) =>
             aspectFor(qq) === m.aspect &&
             props.answers[plan.id]?.[qq.id]?.score,
@@ -1684,7 +1723,7 @@ function PracticeView(props: PracticeViewProps) {
         return answeredInAspect === 0;
       })
       .map((m) => {
-        const first = questions.find((qq) => aspectFor(qq) === m.aspect);
+        const first = plan.questions.find((qq) => aspectFor(qq) === m.aspect);
         if (!first || targeted.has(first.id)) return null;
         return {
           area: {
@@ -1702,30 +1741,34 @@ function PracticeView(props: PracticeViewProps) {
     return [...angleEntries, ...areaEntries];
   }, [areas, questions, plan.id, props.answers]);
 
-  // Average of the questions scored so far (list-view progress line).
+  // Average of the BASE questions scored so far (list-view progress
+  // line) — same base-only set as the summary, so the two averages agree.
   const scoredAvg = useMemo(() => {
-    const scores = questions
+    const scores = plan.questions
       .map((qq) => props.answers[plan.id]?.[qq.id]?.score?.score)
       .filter((s): s is number => typeof s === "number");
     return scores.length
       ? Math.round(scores.reduce((a, s) => a + s, 0) / scores.length)
       : null;
-  }, [questions, plan, props.answers]);
+  }, [plan, props.answers]);
 
   /** Scroll a question card exactly to the top of the viewport.
-   * Instant, not smooth: the round-1 smooth scroll was interrupted by the
-   * competing scroll-to-top animation and by re-renders, landing mid-list
-   * (jump Q23 → Q16, drill Q4 → Q3). The sticky navbar is handled by
-   * .question-card's scroll-margin-top (90px). A rAF re-check corrects the
-   * position once if layout shifted after the scroll (fonts, panels). */
+   * MUST be instant, not "auto": Bootstrap 5.3 sets `scroll-behavior:
+   * smooth` on :root, so behavior "auto" ANIMATES the scroll over ~1–1.5s
+   * for a long list — anyone checking <1s after the click sees the page
+   * mid-scroll several cards short (jump Q23 → Q19, drill Q4 → Q3, twice
+   * in a row). "instant" overrides the CSS smooth scrolling. The sticky
+   * navbar is handled by .question-card's scroll-margin-top (90px). A rAF
+   * re-check corrects the position once if layout shifted after the
+   * scroll (fonts, panels). */
   function scrollToQuestionCard(id: string) {
     const el = document.getElementById(`q-${id}`);
     if (!el) return;
-    el.scrollIntoView({ behavior: "auto", block: "start" });
+    el.scrollIntoView({ behavior: "instant", block: "start" });
     requestAnimationFrame(() => {
       const top = el.getBoundingClientRect().top;
       if (top < 70 || top > 160) {
-        el.scrollIntoView({ behavior: "auto", block: "start" });
+        el.scrollIntoView({ behavior: "instant", block: "start" });
       }
     });
   }
@@ -1741,7 +1784,9 @@ function PracticeView(props: PracticeViewProps) {
     }
     const el = document.getElementById(`q-${id}`);
     if (el) {
-      el.scrollIntoView({ behavior: "auto", block: "start" });
+      // Instant: see scrollToQuestionCard — Bootstrap's smooth
+      // scroll-behavior would animate this and land mid-list.
+      el.scrollIntoView({ behavior: "instant", block: "start" });
       props.onPendingScrollDone();
     }
     // Card not rendered yet: leave it parked; this effect re-runs when
@@ -1758,17 +1803,15 @@ function PracticeView(props: PracticeViewProps) {
     }
   }
 
-  /** "Practice weakest again": go to the weakest scored question.
-   * Navigation only — retryWeakest never clears anything (see Home). */
+  /** "Practice weakest again": go to the weakest AREA's weakest question
+   * (the target retryWeakest picks — same definition as the session
+   * summary's "Weakest area"). Navigation only — it never clears
+   * anything (see Home). */
   function handleRetryWeakest() {
-    const weakest = questions
-      .map((qq, i) => ({ i, id: qq.id, s: props.answers[plan.id]?.[qq.id]?.score?.score }))
-      .filter((x): x is { i: number; id: string; s: number } => typeof x.s === "number")
-      .sort((a, b) => a.s - b.s)[0];
-    if (!weakest) return;
-    props.retryWeakest(plan);
+    const target = props.retryWeakest(plan);
+    if (!target) return;
     if (listView) {
-      scrollToQuestionCard(weakest.id);
+      scrollToQuestionCard(target.id);
     } else {
       window.scrollTo({ top: 0, behavior: "auto" });
     }
