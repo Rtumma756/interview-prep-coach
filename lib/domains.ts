@@ -48,6 +48,8 @@ export interface DomainBank {
   id: string;
   label: string;
   match: string[];
+  /** Stack tools for the cheat sheet — the actual tools of this stack. */
+  tools: string[];
   questions: BankQuestion[];
 }
 
@@ -69,6 +71,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "dotnet",
     label: ".NET / C#",
     match: [".net", "c#", "asp.net", "dotnet", "aspnet", "blazor", "xamarin", "maui"],
+    tools: ["C#", "ASP.NET Core", "Entity Framework Core", "SQL Server", "Azure", "Visual Studio", "xUnit", "Docker"],
     questions: [
       bq(
         "dotnet-async",
@@ -186,6 +189,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "java",
     label: "Java / Spring",
     match: ["java", "spring", "spring boot", "kotlin", "jvm"],
+    tools: ["Java", "Spring Boot", "Maven / Gradle", "PostgreSQL / MySQL", "Kafka", "Docker", "Kubernetes", "JUnit"],
     questions: [
       bq(
         "java-gc",
@@ -287,6 +291,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "python",
     label: "Python",
     match: ["python", "django", "flask", "fastapi", "pandas"],
+    tools: ["Python", "Django / FastAPI", "pandas", "PostgreSQL", "Docker", "pytest", "AWS"],
     questions: [
       bq(
         "python-gil",
@@ -392,6 +397,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "react",
     label: "JavaScript / TypeScript + React",
     match: ["react", "javascript", "typescript", "node", "angular", "vue", "frontend", "front-end", "front end", "next.js", "nextjs"],
+    tools: ["TypeScript", "React", "Node.js", "Next.js", "Jest / Vitest", "Vite", "Docker"],
     questions: [
       bq(
         "react-render",
@@ -497,6 +503,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "data",
     label: "Data / SQL / Analytics",
     match: ["data analyst", "data engineer", "data scientist", "data ", "analytics", "sql", "bi ", "power bi", "tableau", "etl", "business intelligence"],
+    tools: ["SQL", "Python (pandas)", "Power BI / Tableau", "dbt", "Snowflake / BigQuery", "Excel"],
     questions: [
       bq(
         "data-sql",
@@ -602,6 +609,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "devops",
     label: "DevOps / Cloud / SRE",
     match: ["devops", "sre", "site reliability", "platform engineer", "cloud engineer", "kubernetes", "terraform", "infrastructure"],
+    tools: ["AWS / Azure / GCP", "Docker", "Kubernetes", "Terraform", "GitHub Actions", "Prometheus + Grafana", "Linux / Bash"],
     questions: [
       bq(
         "devops-cicd",
@@ -706,6 +714,7 @@ export const DOMAIN_BANKS: DomainBank[] = [
     id: "qa",
     label: "QA / Testing",
     match: ["qa", "quality assurance", "test engineer", "tester", "sdet", "quality engineer"],
+    tools: ["Selenium / Playwright", "Cypress", "Postman", "JUnit / pytest", "Jenkins / GitHub Actions", "TestRail", "SQL"],
     questions: [
       bq(
         "qa-strategy",

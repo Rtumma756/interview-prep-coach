@@ -705,15 +705,29 @@ export function buildTailoredQuestions(input: PlanInput, archetypeName: string):
   return tailored;
 }
 
+/**
+ * Display title for a role: the level + role, but never doubled — if the
+ * role the user typed already starts with the level ("Senior .NET
+ * Developer" + level "Senior"), the role alone is the title.
+ */
+export function displayRole(input: PlanInput): string {
+  const role = input.role.trim();
+  const level = input.level.trim();
+  if (!level) return role;
+  const firstWord = role.split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (firstWord === level.toLowerCase()) return role;
+  return `${level} ${role}`;
+}
+
 export function generatePlan(input: PlanInput): Plan {
   const matched = matchArchetype(input.role);
   const a = matched ?? genericArchetype(input);
   const tier = levelTier(input.level);
   const domain = detectDomain(input.role, input.focus);
   const focus = (input.focus || "").trim();
-  const headline = matched
-    ? `One-day prep plan for ${input.level} ${a.name}${input.company ? ` — ${input.company}` : ""}`
-    : `One-day prep plan for ${input.level} ${input.role}${input.company ? ` — ${input.company}` : ""} (general plan — role not in the library yet)`;
+  const headline =
+    `One-day prep plan for ${displayRole(input)}${input.company ? ` — ${input.company}` : ""}` +
+    (matched ? "" : " (general plan — role not in the library yet)");
 
   // Question assembly — every plan must cover all seven angles:
   // - A matching stack bank supplies the technical depth, real-time problems,
@@ -755,7 +769,9 @@ export function generatePlan(input: PlanInput): Plan {
     dayInLife: a.dayInLife,
     pillars: a.pillars,
     concepts: a.concepts,
-    tools: a.tools,
+    // A matched stack bank supplies the real tools of that stack; otherwise
+    // the archetype's own tools (or the generic focus-word list).
+    tools: domain?.tools ?? a.tools,
     habits: a.habits,
     pitfalls: a.pitfalls,
     questions,
@@ -815,6 +831,15 @@ const METRIC_WORDS = [
 ];
 const HAS_NUMBER = /(\d+\s?%|\$\s?\d|\d+\s?(x|times|days|weeks|months|people|users|customers)|\d{2,})/i;
 
+// Outcome/comparison language a correct technical answer uses instead of
+// a number: what something makes faster/slower, what it avoids, the cost.
+const EVIDENCE_WORDS = [
+  "faster", "slower", "avoids", "avoid", "prevents", "prevent", "reduces",
+  "reduce", "improves", "instead", "rather than", "trade-off", "tradeoff",
+  "when to", "costs", "cheaper", "scales", "bottleneck", "deadlock",
+  "compared", "versus", "vs",
+];
+
 export function scoreAnswer(
   answer: string,
   question: PrepQuestion,
@@ -824,6 +849,11 @@ export function scoreAnswer(
   const words = text.split(/\s+/).filter(Boolean);
   const wordCount = words.length;
   const lower = ` ${text.toLowerCase()} `;
+
+  // Technical questions are judged as explanations, not stories: no STAR
+  // structure and no number are required — correctness, completeness and
+  // a concrete outcome or comparison are what count.
+  const technical = aspectFor(question) === "Technical";
 
   // Structure (0–25): STAR-ish markers + length that allows structure.
   const structHits = STRUCTURE_MARKERS.filter((m) => lower.includes(m)).length;
@@ -837,9 +867,14 @@ export function scoreAnswer(
   if (wordCount >= 120) specifics = 25;
   if (wordCount < 20) specifics = 0;
 
-  // Metrics (0–25): numbers and outcome language.
+  // Metrics (0–25): numbers and outcome language. For technical answers
+  // the "evidence" may be a comparison or an outcome instead of a number.
   let metrics = 0;
-  if (HAS_NUMBER.test(text)) metrics += 15;
+  const hasEvidence =
+    HAS_NUMBER.test(text) ||
+    (technical &&
+      EVIDENCE_WORDS.some((w) => lower.includes(w)));
+  if (hasEvidence) metrics += 15;
   const metricHits = METRIC_WORDS.filter((m) => lower.includes(m)).length;
   metrics += Math.min(10, metricHits * 3);
 
@@ -856,11 +891,20 @@ export function scoreAnswer(
   const strengths: string[] = [];
   const gaps: string[] = [];
   if (structure >= 18) strengths.push("Clear structure — easy to follow.");
+  else if (technical)
+    gaps.push("Structure it as: what it is → how it works → when to use it (and when not to).");
   else gaps.push("Add structure: walk through Situation → Task → Action → Result.");
   if (specifics >= 18) strengths.push("Good detail — a real example, not generalities.");
   else if (wordCount < 40) gaps.push("Too short to be convincing — add a concrete example with context.");
   else gaps.push("Add more concrete detail — who, where, what exactly happened.");
-  if (metrics >= 15) strengths.push("You backed it with numbers or a measurable outcome.");
+  if (metrics >= 15)
+    strengths.push(
+      technical
+        ? "You backed it with a number or a concrete outcome / comparison."
+        : "You backed it with numbers or a measurable outcome.",
+    );
+  else if (technical)
+    gaps.push("Add one concrete outcome or comparison — what it makes faster/slower, what it avoids, or a number.");
   else gaps.push("No number in the answer — add one outcome: %, time, money, or people.");
   if (language >= 18) strengths.push("Strong role language — sounds like a practitioner.");
   else gaps.push(`Use more of the role's language: ${question.keywords.slice(0, 3).join(", ")}.`);
@@ -868,7 +912,9 @@ export function scoreAnswer(
   const rewrite =
     score >= 85
       ? "Strong answer. Keep it as is — just rehearse it out loud once so it lands in under 2 minutes."
-      : `Try this shape: "Situation: [one line of context]. Task: [what was yours to do]. Action: [the 2–3 steps you took — use ${question.keywords.slice(0, 3).join(", ")}]. Result: [one number — what changed]." Then add the line: "What I would do differently next time is…" — interviewers love that.`;
+      : technical
+        ? `Try this shape: "What it is: [one line]. How it works: [the mechanism — use ${question.keywords.slice(0, 3).join(", ")}]. When to use it: [the case for it]. The trade-off: [what it costs, or when not to use it]." End with one concrete example.`
+        : `Try this shape: "Situation: [one line of context]. Task: [what was yours to do]. Action: [the 2–3 steps you took — use ${question.keywords.slice(0, 3).join(", ")}]. Result: [one number — what changed]." Then add the line: "What I would do differently next time is…" — interviewers love that.`;
 
   return { score, strengths, gaps, rewrite, wordCount };
 }
@@ -939,24 +985,39 @@ export function buildClearSheet(
   }
   const uniquePoints = [...new Set(keyPoints)].slice(0, 5);
 
-  const outline = [
-    "Situation — one line of context: where, when, who was involved.",
-    "Task — what was yours to do, in one sentence.",
-    `Action — the 2–3 steps you took (lean on: ${question.keywords.slice(0, 3).join(", ")}).`,
-    "Result — one number: what changed, by how much, over what time.",
-    "Closer — what you would do differently next time.",
-  ];
+  // Technical questions are explained, not storied: the shape is
+  // what-it-is → how-it-works → example → trade-off, not STAR.
+  const technical = aspectFor(question) === "Technical";
+  const outline = technical
+    ? [
+        `What it is — one line: the idea in plain words (lean on: ${question.keywords.slice(0, 3).join(", ")}).`,
+        "How it works — the mechanism, step by step.",
+        "A concrete example — where you used it, or where it goes wrong.",
+        "The trade-off — what it costs, and when not to use it.",
+      ]
+    : [
+        "Situation — one line of context: where, when, who was involved.",
+        "Task — what was yours to do, in one sentence.",
+        `Action — the 2–3 steps you took (lean on: ${question.keywords.slice(0, 3).join(", ")}).`,
+        "Result — one number: what changed, by how much, over what time.",
+        "Closer — what you would do differently next time.",
+      ];
 
   return { concept, keyPoints: uniquePoints, outline };
 }
 
 function gapDrillText(gap: string, question: PrepQuestion): string {
   const g = gap.toLowerCase();
+  const technical = aspectFor(question) === "Technical";
   if (g.includes("structure") || g.includes("situation")) {
-    return `Same example, told in order: retell your last answer in strict STAR order — Situation, Task, Action, Result. What do you add, and what do you cut?`;
+    return technical
+      ? `Same answer, in the technical shape: what it is, how it works, one concrete example, and the trade-off. What do you add, and what do you cut?`
+      : `Same example, told in order: retell your last answer in strict STAR order — Situation, Task, Action, Result. What do you add, and what do you cut?`;
   }
-  if (g.includes("number") || g.includes("outcome")) {
-    return `Same example, with the numbers: answer the question again, but lead with the outcome — what changed, by how much, and over what time?`;
+  if (g.includes("number") || g.includes("outcome") || g.includes("comparison")) {
+    return technical
+      ? `Same answer, with the evidence: answer again, but lead with the outcome or comparison — what it makes faster/slower, what it avoids, or a number.`
+      : `Same example, with the numbers: answer the question again, but lead with the outcome — what changed, by how much, and over what time?`;
   }
   if (g.includes("concrete detail") || g.includes("too short")) {
     return `Give a second, different example of ${question.category} — name the project, the people involved, and the exact decision you made.`;
@@ -964,7 +1025,9 @@ function gapDrillText(gap: string, question: PrepQuestion): string {
   if (g.includes("role's language")) {
     return `Using the words ${question.keywords.slice(0, 3).join(", ")}, describe a time you handled ${question.category} at work.`;
   }
-  return `Answer the question again, slower: one concrete example, in STAR order, ending with a number.`;
+  return technical
+    ? `Answer the question again, slower: what it is, how it works, one concrete example, and the trade-off.`
+    : `Answer the question again, slower: one concrete example, in STAR order, ending with a number.`;
 }
 
 /**

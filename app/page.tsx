@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ARCHETYPES } from "../lib/library";
-import { buildClearSheet, buildDailyDrill, buildFollowUps, generatePlan, PASS_SCORE, areaRatingLabel, aspectCounts, aspectFor, managerCheckFor, readinessVerdict, scoreAnswer } from "../lib/generate";
+import { buildClearSheet, buildDailyDrill, buildFollowUps, displayRole, generatePlan, PASS_SCORE, areaRatingLabel, aspectCounts, aspectFor, managerCheckFor, readinessVerdict, scoreAnswer } from "../lib/generate";
 import { detectDomain } from "../lib/domains";
 import { buildExamples } from "../lib/examples";
 import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
@@ -460,7 +460,10 @@ export default function Home() {
     const weakest = scored.slice(0, 3);
     for (const w of weakest) handleRetry(plan, w.qq.id);
     setQIndex(weakest[0].i);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // Instant, not smooth: the caller scrolls to the weakest card right
+    // after, and a smooth scroll-to-top still animating would fight it
+    // and land the view mid-list.
+    window.scrollTo({ top: 0 });
   }
 
   function timerKey(planId: string, drillIdx: number) {
@@ -503,7 +506,9 @@ export default function Home() {
     setOpenPlanId(latestPlan.id);
     setView("practice");
     setQIndex(idx >= 0 ? idx : 0);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // Instant, not smooth: the delayed scroll to the drill question below
+    // would otherwise fight the scroll-to-top animation and land mid-list.
+    window.scrollTo({ top: 0 });
     if (idx >= 0) {
       window.setTimeout(() => {
         document
@@ -840,7 +845,7 @@ export default function Home() {
                             <span className="text-muted small">{fmtDate(p.createdAt)}</span>
                           </div>
                           <h3 className="h5 mt-2 mb-1">
-                            {p.input.level} {p.input.role}
+                            {displayRole(p.input)}
                           </h3>
                           <p className="text-muted small mb-2">
                             {p.input.company || "No company set"} · Interview{" "}
@@ -1357,18 +1362,26 @@ function QuestionCard(props: QuestionCardProps) {
               <ScoreGauge score={props.savedScore.score} />
             </div>
             <div className="col-md-8">
-              <h3 className="section-title h5">What worked</h3>
-              <ul className="mb-3">
-                {props.savedScore.strengths.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ul>
-              <h3 className="section-title h5">What to improve</h3>
-              <ul className="mb-3">
-                {props.savedScore.gaps.map((g, i) => (
-                  <li key={i}>{g}</li>
-                ))}
-              </ul>
+              {props.savedScore.strengths.length > 0 && (
+                <>
+                  <h3 className="section-title h5">What worked</h3>
+                  <ul className="mb-3">
+                    {props.savedScore.strengths.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {props.savedScore.gaps.length > 0 && (
+                <>
+                  <h3 className="section-title h5">What to improve</h3>
+                  <ul className="mb-3">
+                    {props.savedScore.gaps.map((g, i) => (
+                      <li key={i}>{g}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
               <h3 className="section-title h5">A stronger rewrite</h3>
               <p className="mb-0">{props.savedScore.rewrite}</p>
               {props.onNext && (
@@ -1432,7 +1445,17 @@ function QuestionCard(props: QuestionCardProps) {
                       type="button"
                       className="btn btn-sm btn-outline-primary"
                       onClick={() => {
-                        props.setAnswerText(plan.id, q.id, ex.text);
+                        // Append, don't replace: the note says the example is
+                        // "added to your answer above", so the user's own
+                        // words stay. Empty box: just fill it.
+                        const existing = props.answerText.trim();
+                        props.setAnswerText(
+                          plan.id,
+                          q.id,
+                          existing
+                            ? `${props.answerText}\n\n${ex.text}`
+                            : ex.text,
+                        );
                         setUsedExample(i);
                       }}
                     >
@@ -1536,25 +1559,39 @@ function PracticeView(props: PracticeViewProps) {
       .sort((a, b) => (a.avg ?? -1) - (b.avg ?? -1));
   }, [questions, plan.id, props.answers]);
 
+  // Base questions only: follow-ups appended by the learn-and-retry loop
+  // do NOT count toward the total — otherwise readiness drops just because
+  // a follow-up was added, which is not a real regression.
+  const baseTotal = plan.questions.length;
+  const baseScored = scoredCountForList(props.answers, plan.id, plan.questions);
+
   // Readiness = average of the per-area averages, penalised for unanswered
-  // questions (multiplied by the share of questions answered). Areas with no
-  // scored question yet do not count toward the average.
+  // base questions (multiplied by the share of base questions answered).
+  // Areas with no scored question yet do not count toward the average.
   const readiness = useMemo(() => {
     const practised = areas.filter((a) => a.avg !== null);
     if (practised.length === 0) return { pct: 0, areasPractised: 0 };
     const areaAvg =
       practised.reduce((sum, a) => sum + (a.avg ?? 0), 0) / practised.length;
-    const share = total > 0 ? scored / total : 0;
+    const share = baseTotal > 0 ? baseScored / baseTotal : 0;
     return { pct: Math.round(areaAvg * share), areasPractised: practised.length };
-  }, [areas, scored, total]);
+  }, [areas, baseScored, baseTotal]);
 
+  // Session summary: shown as soon as anything is scored, not only when
+  // every question is done — the breakdown lists the answered questions;
+  // the rest count as still to practise.
   const summary = useMemo(() => {
-    if (!allScored) return null;
-    const rows = questions.map((qq, i) => ({
-      i,
-      q: qq,
-      score: props.answers[plan.id]?.[qq.id]?.score?.score ?? 0,
-    }));
+    if (scored === 0) return null;
+    const rows = questions
+      .map((qq, i) => ({
+        i,
+        q: qq,
+        score: props.answers[plan.id]?.[qq.id]?.score?.score ?? null,
+      }))
+      .filter(
+        (r): r is { i: number; q: PrepQuestion; score: number } =>
+          r.score !== null,
+      );
     const overall = Math.round(rows.reduce((a, r) => a + r.score, 0) / rows.length);
     const byCategory = new Map<string, number[]>();
     for (const r of rows) {
@@ -1573,8 +1610,10 @@ function PracticeView(props: PracticeViewProps) {
       overall,
       strongest: catAvgs[0],
       weakest: catAvgs[catAvgs.length - 1],
+      answered: rows.length,
+      unanswered: total - rows.length,
     };
-  }, [allScored, questions, plan, props.answers]);
+  }, [scored, questions, plan, props.answers]);
 
   // Focus next: weakest areas first — each names its weakest question and
   // the one thing to fix (its first gap), or its first unanswered question.
@@ -1645,13 +1684,21 @@ function PracticeView(props: PracticeViewProps) {
       : null;
   }, [questions, plan, props.answers]);
 
+  /** Scroll a question card into view after the re-render settles, so the
+   * landing spot is the card itself — not a few cards up or down. */
+  function scrollToQuestionCard(id: string, delay = 120) {
+    window.setTimeout(() => {
+      document
+        .getElementById(`q-${id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, delay);
+  }
+
   /** Jump to a question: in list view scroll to its card, otherwise show it. */
   function jumpToQuestion(i: number) {
     props.setQIndex(i);
     if (listView) {
-      document
-        .getElementById(`q-${questions[i].id}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollToQuestionCard(questions[i].id);
     } else {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1665,12 +1712,9 @@ function PracticeView(props: PracticeViewProps) {
       .sort((a, b) => a.s - b.s)[0];
     props.retryWeakest(plan);
     if (listView && weakest) {
-      // retryWeakest scrolls to the top; bring the weakest card into view after.
-      window.setTimeout(() => {
-        document
-          .getElementById(`q-${weakest.id}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 150);
+      // retryWeakest jumps to the top instantly; bring the weakest card
+      // into view after the list has re-rendered.
+      scrollToQuestionCard(weakest.id, 200);
     }
   }
 
@@ -1775,9 +1819,11 @@ function PracticeView(props: PracticeViewProps) {
               />
             </div>
             <p className="text-muted small mb-2">
-              Readiness = average area score × share of questions answered — {scored}{" "}
-              of {total} answered, {readiness.areasPractised} of {areas.length} areas
-              practised. A question counts as learned at 70+.
+              Readiness = average area score × share of base questions answered
+              — {baseScored} of {baseTotal} answered,{" "}
+              {readiness.areasPractised} of {areas.length} areas practised.
+              Follow-up questions don&apos;t count toward the total. A question
+              counts as learned at 70+.
             </p>
             {focusNext.length > 0 && (
               <>
@@ -1800,6 +1846,15 @@ function PracticeView(props: PracticeViewProps) {
                   ))}
                 </ul>
               </>
+            )}
+            {scored > 0 && (
+              <button
+                type="button"
+                className="btn btn-outline-primary btn-sm mt-2 no-print"
+                onClick={handleRetryWeakest}
+              >
+                Practice weakest again
+              </button>
             )}
           </div>
         </div>
@@ -1880,11 +1935,13 @@ function PracticeView(props: PracticeViewProps) {
             )}
           </div>
 
-          {allScored && summary && (
+          {summary && (
             <div className="card p-4 mb-3 fade-in" role="status">
               <h2 className="section-title h4">Your session summary</h2>
               <p className="text-muted">
-                All {total} questions answered and scored.
+                {allScored
+                  ? `All ${total} questions answered and scored.`
+                  : `${summary.answered} of ${total} answered so far — average ${summary.overall}/100. ${summary.unanswered} still to practise.`}
               </p>
               <div className="row g-4 align-items-center">
                 <div className="col-md-4">
@@ -2016,7 +2073,7 @@ function CheatSheetSection({ plan }: { plan: Plan }) {
       <div className="cheat-sheet-print">
         <div className="card p-4 mb-4">
           <h2 className="section-title h4">
-            Cheat sheet — {plan.input.level} {plan.input.role}
+            Cheat sheet — {displayRole(plan.input)}
             {plan.input.company ? ` · ${plan.input.company}` : ""}
           </h2>
           <p className="text-muted small mb-3">
