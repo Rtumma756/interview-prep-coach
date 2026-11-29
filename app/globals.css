@@ -73,6 +73,37 @@ body {
   }
 }
 
+/* ---- Mobile-only photo band (Nov 29) ----
+   On phones the solid content panels cover nearly the whole narrow
+   viewport, so the body background photo is effectively invisible
+   (thin edge strips only) — and iOS Safari renders body backgrounds
+   differently again. This is a real element, not a body background,
+   so it renders on iOS Safari too: a photo band under the sticky
+   navbar, above the hero heading, on the landing first screen only.
+   Same existing image (/bg-interview.jpg), NO scrim — the photo is
+   the content here, not a backdrop. No text sits over the band, so
+   there is no contrast question. Desktop: display none, layout,
+   copy and behaviour completely untouched. The page background
+   behaviour above is unchanged (the band is additional). Crop:
+   background-position 32% 32% frames the three interviewers
+   (heads ~30-52% down the source frame, torsos below) at a 390px
+   strip height of 190px, so all three people are recognisable. */
+.ipc-photo-band {
+  display: none;
+}
+@media (max-width: 576px) {
+  .ipc-photo-band {
+    display: block;
+    height: 190px;
+    margin-bottom: 1rem;
+    border-radius: 0.75rem;
+    background-image: url("/bg-interview.jpg");
+    background-size: cover;
+    background-position: 32% 32%;
+    background-repeat: no-repeat;
+  }
+}
+
 a {
   color: var(--ipc-primary);
 }

@@ -935,6 +935,10 @@ export default function Home() {
           </>
         ) : (
           <>
+            {/* Mobile-only photo band: real element (not a body
+                background) so the interview photo is actually visible
+                on phones, above the hero. Hidden on desktop via CSS. */}
+            <div className="ipc-photo-band" aria-hidden="true" />
             <section className="hero p-4 p-md-5 mb-4">
               <h1>Interview practice that scores you — in one day.</h1>
               <p className="lead mb-3">Type your role, practise questions, get scored.</p>
