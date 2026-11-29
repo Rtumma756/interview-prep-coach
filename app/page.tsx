@@ -6,7 +6,7 @@ import { buildClearSheet, buildDailyDrill, buildFollowUps, displayRole, generate
 import { detectDomain } from "../lib/domains";
 import { buildExamples } from "../lib/examples";
 import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
-import VoiceInput from "../components/VoiceInput";
+import LiveVoiceAnswer from "../components/LiveVoiceAnswer";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "../lib/speech";
 
 const PLANS_KEY = "ipc-plans-v1";
@@ -1207,9 +1207,11 @@ export default function Home() {
         <details className="footer-note">
           <summary>Learn more</summary>
           <span>
-            Built-in role library — no AI API, no account, no data leaves your browser. Plans and
-            answers save in localStorage on this device. Voice answers use your browser&apos;s
-            built-in speech recognition (Chrome/Safari); typing always works too. Questions adapt:
+            Built-in role library — no account needed. Plans and answers save in localStorage on
+            this device; the question banks and scoring run entirely in your browser. Voice answers
+            can use live voice (Gemini, free tier — your spoken audio goes to Google) or your
+            browser&apos;s built-in speech recognition (Chrome/Safari); typing always works too.
+            Questions adapt:
             a score under 70 gets a quick clear sheet, follow-up questions on the gap, and a retry —
             your readiness score updates as you improve.
           </span>
@@ -1622,6 +1624,20 @@ function QuestionCard(props: QuestionCardProps) {
     setUsedExample(null);
   }, [q.id]);
 
+  // Plain-text scored feedback, for the live voice to read aloud while
+  // its session is open. Scores always come from the keyword rubric.
+  const scoreSummary = props.savedScore
+    ? `You scored ${props.savedScore.score} out of 100. ${
+        props.savedScore.strengths.length
+          ? `What worked: ${props.savedScore.strengths.join("; ")} `
+          : ""
+      }${
+        props.savedScore.gaps.length
+          ? `What to improve: ${props.savedScore.gaps.join("; ")} `
+          : ""
+      }A stronger rewrite: ${props.savedScore.rewrite}`
+    : null;
+
   // Stop any read-aloud when this card unmounts.
   useEffect(() => () => stopSpeaking(), []);
 
@@ -1703,9 +1719,11 @@ function QuestionCard(props: QuestionCardProps) {
         placeholder="Type your answer as you would say it — a real example, with a number if you can. Or tap the mic and speak it."
       />
       <div className="mt-2 no-print">
-        <VoiceInput
+        <LiveVoiceAnswer
           key={q.id}
+          question={q}
           onTranscript={(chunk) => props.appendAnswerText(plan.id, q.id, chunk)}
+          scoreSummary={scoreSummary}
         />
       </div>
       <div className="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
