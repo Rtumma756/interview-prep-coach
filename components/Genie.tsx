@@ -88,7 +88,7 @@ type TalkNoteKey =
 
 const TALK_NOTES: Record<TalkNoteKey, string> = {
   micDenied:
-    "Microphone access was denied. Allow the mic for this site in your browser settings and tap the circle to try again.",
+    "Microphone access was denied, so Talk can't listen yet. Allow the mic for this site in your browser settings, then tap the circle to try again.",
   retry: "I didn't catch that — listening again…",
   unsupported:
     "This device can't listen in Talk mode — it has no voice recognition. Genie is voice-only, so there's no way to talk on this device.",
