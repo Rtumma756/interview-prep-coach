@@ -8,6 +8,11 @@ import { buildExamples } from "../lib/examples";
 import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInput, PrepQuestion, SavedAnswer } from "../lib/types";
 import LiveVoiceAnswer from "../components/LiveVoiceAnswer";
 import Genie from "../components/Genie";
+import MockInterview from "../components/MockInterview";
+import WeaknessPanel from "../components/WeaknessPanel";
+import JdAnalysis from "../components/JdAnalysis";
+import { MOCK_SESSIONS_KEY, type MockSession } from "../lib/mock";
+import { JD_ANALYSES_KEY, type JdAnalysis as JdAnalysisResult } from "../lib/jd";
 import { buildGenieContext } from "../lib/genie";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "@shared/voice";
 
@@ -499,6 +504,14 @@ export default function Home() {
   const [extras, setExtras] = useState<Record<string, PrepQuestion[]>>({});
   const [checks, setChecks] = useState<Record<string, boolean[]>>({});
   const [openPlanId, setOpenPlanId] = useState<string | null>(null);
+  /** Voice mock interview open for this plan (null = closed). */
+  const [mockPlanId, setMockPlanId] = useState<string | null>(null);
+  /** JD + resume check open (no plan needed). */
+  const [jdOpen, setJdOpen] = useState(false);
+  /** Completed voice mock sessions (persisted, drive weakness analysis). */
+  const [mockSessions, setMockSessions] = useState<MockSession[]>([]);
+  /** Saved JD match reports (persisted). */
+  const [jdHistory, setJdHistory] = useState<JdAnalysisResult[]>([]);
   /** Practice questions are the main view; the plan is a separate tab. */
   const [view, setView] = useState<TopView>("practice");
   const [section, setSection] = useState<Section>("sprint");
@@ -528,6 +541,8 @@ export default function Home() {
     setAnswers(load(ANSWERS_KEY, {}));
     setExtras(load(EXTRAS_KEY, {}));
     setChecks(load(CHECKS_KEY, {}));
+    setMockSessions(load<MockSession[]>(MOCK_SESSIONS_KEY, []));
+    setJdHistory(load<JdAnalysisResult[]>(JD_ANALYSES_KEY, []));
     const stored = localStorage.getItem(THEME_KEY);
     const isDark =
       stored === "dark" ||
@@ -549,6 +564,12 @@ export default function Home() {
   useEffect(() => {
     if (loaded) localStorage.setItem(CHECKS_KEY, JSON.stringify(checks));
   }, [checks, loaded]);
+  useEffect(() => {
+    if (loaded) localStorage.setItem(MOCK_SESSIONS_KEY, JSON.stringify(mockSessions));
+  }, [mockSessions, loaded]);
+  useEffect(() => {
+    if (loaded) localStorage.setItem(JD_ANALYSES_KEY, JSON.stringify(jdHistory));
+  }, [jdHistory, loaded]);
 
   // Drill countdown ticker.
   useEffect(() => {
@@ -646,6 +667,14 @@ export default function Home() {
       return next;
     });
     if (openPlanId === id) setOpenPlanId(null);
+  }
+
+  /** Open the voice mock interview for a plan (from home or practice). */
+  function startMock(planId: string) {
+    setOpenPlanId(planId);
+    setView("practice");
+    setMockPlanId(planId);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleJump(stepId: string) {
@@ -890,7 +919,29 @@ export default function Home() {
           <StepFlow currentStep={currentStep} planOpen={!!openPlan} onJump={handleJump} />
         </div>
 
-        {openPlan ? (
+        {mockPlanId && plans.find((p) => p.id === mockPlanId) ? (
+          <MockInterview
+            plan={plans.find((p) => p.id === mockPlanId) as Plan}
+            answers={answers}
+            sessionCount={mockSessions.length}
+            onComplete={(session) => setMockSessions((prev) => [session, ...prev])}
+            onBack={() => setMockPlanId(null)}
+          />
+        ) : jdOpen ? (
+          <JdAnalysis
+            history={jdHistory}
+            onSave={(analysis) =>
+              setJdHistory((prev) => [
+                analysis,
+                ...prev.filter((h) => h.id !== analysis.id),
+              ])
+            }
+            onDelete={(id) =>
+              setJdHistory((prev) => prev.filter((h) => h.id !== id))
+            }
+            onBack={() => setJdOpen(false)}
+          />
+        ) : openPlan ? (
           <>
             <div className="btn-group mb-4 no-print" role="group" aria-label="Practice or plan">
               <button
@@ -924,6 +975,7 @@ export default function Home() {
                 onPendingScrollDone={() => setPendingScroll(null)}
                 onOpenPlan={() => setView("plan")}
                 onBack={() => setOpenPlanId(null)}
+                onStartMock={() => startMock(openPlan.id)}
               />
             ) : (
               <PlanView
@@ -1127,6 +1179,64 @@ export default function Home() {
             </div>
 
             <section className="mt-5">
+              <h2 className="section-title h4 mb-3">Go further</h2>
+              <div className="row g-4">
+                <div className="col-md-6">
+                  <div className="card p-4 h-100">
+                    <h3 className="section-title h5">Voice mock interview</h3>
+                    <p className="text-muted small mb-3">
+                      A real interview, by voice: the coach asks, you answer,
+                      it follows up. Scored like practice — and 3 finished
+                      mocks unlock your weakness analysis.
+                    </p>
+                    {latestPlan ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => startMock(latestPlan.id)}
+                      >
+                        🎙️ Start a mock — {latestPlan.input.role}
+                      </button>
+                    ) : (
+                      <p className="text-muted small mb-0">
+                        Build a plan first — the mock interviews you for that role.
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="col-md-6">
+                  <div className="card p-4 h-100">
+                    <h3 className="section-title h5">JD + resume check</h3>
+                    <p className="text-muted small mb-3">
+                      Paste a job description and your resume — get your match
+                      score, the gaps to fix, and the questions the JD suggests.
+                      Runs entirely in this browser.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setJdOpen(true)}
+                    >
+                      Check a job description
+                    </button>
+                    {jdHistory.length > 0 && (
+                      <p className="text-muted small mt-2 mb-0">
+                        Latest: {jdHistory[0].jdTitle} —{" "}
+                        {jdHistory[0].matchPct}% match.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-4">
+                <WeaknessPanel
+                  sessions={mockSessions}
+                  onStartMock={latestPlan ? () => startMock(latestPlan.id) : undefined}
+                />
+              </div>
+            </section>
+
+            <section className="mt-5">
               <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                 <h2 className="section-title h4 mb-0">
                   Your saved plans{" "}
@@ -1226,7 +1336,11 @@ export default function Home() {
             browser&apos;s built-in speech recognition (Chrome/Safari); typing always works too.
             Questions adapt:
             a score under 70 gets a quick clear sheet, follow-up questions on the gap, and a retry —
-            your readiness score updates as you improve.
+            your readiness score updates as you improve. Voice mock interviews ask questions by voice,
+            follow up on your answers, and score them the same way; 3 finished mocks unlock a weakness
+            analysis built from your own sessions. The JD check compares a pasted job description
+            against your pasted resume entirely in this browser — match score, gaps, and the questions
+            the JD suggests.
           </span>
         </details>
       </footer>
@@ -1916,6 +2030,8 @@ interface PracticeViewProps {
   onPendingScrollDone: () => void;
   onOpenPlan: () => void;
   onBack: () => void;
+  /** Open the voice mock interview for this plan. */
+  onStartMock: () => void;
 }
 
 function PracticeView(props: PracticeViewProps) {
@@ -2298,6 +2414,13 @@ function PracticeView(props: PracticeViewProps) {
                 One by one
               </button>
             </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm no-print"
+              onClick={props.onStartMock}
+            >
+              🎙️ Mock interview
+            </button>
             {listView && (
               <span className="text-muted small">
                 {baseScored} of {baseTotal} answered

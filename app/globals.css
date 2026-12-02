@@ -297,6 +297,35 @@ a {
   letter-spacing: 0.02em;
 }
 
+/* ---- 3-step flow hero (mock interviews, JD check) ----
+   Same interview photo as the landing band, with a big animated
+   mark in the middle — the visual anchor for each new flow's
+   first step. No text sits over the photo, so no contrast issue. */
+.flow-hero {
+  height: 140px;
+  border-radius: 0.75rem;
+  background-image:
+    linear-gradient(rgba(29, 78, 216, 0.25), rgba(13, 148, 136, 0.35)),
+    url("/bg-interview.jpg");
+  background-size: cover;
+  background-position: 32% 32%;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.flow-hero-mic {
+  font-size: 2.25rem;
+  background: var(--ipc-surface);
+  border-radius: 50%;
+  width: 72px;
+  height: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: ipc-mic-pulse 1.6s ease-in-out infinite;
+}
+
 /* Microphone: pulsing ring while listening */
 .mic-btn.listening {
   animation: ipc-mic-pulse 1.4s ease-in-out infinite;

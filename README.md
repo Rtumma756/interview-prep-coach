@@ -28,6 +28,19 @@ generic plan built from the title, level, and focus words.
 Answer scoring is a keyword/coverage rubric (structure, specifics, metrics, role
 language) scored 0–100, with strengths, gaps, and a suggested rewrite.
 
+**Voice mock interviews:** the coach asks questions by voice (Gemini Live first,
+browser voice second — speech synthesis + dictation, iOS push-to-talk), you
+answer by voice, and it asks one follow-up per question chosen from your
+answer (STAR probing). Scored with the same rubric as practice. Finished
+mocks save in the browser; **3 finished mocks unlock a weakness analysis**
+built from your actual session data (per-category averages, trend, practice
+suggestions naming your real weakest questions).
+
+**JD + resume check:** paste (or upload .txt/.md of) a job description and
+your resume — match score weighted by how often the JD mentions each skill,
+gaps to fix, and interview questions the JD suggests. Rule-based, client-side,
+free; PDFs/Word files can't be read in the browser, so paste those.
+
 ## Run
 
 ```bash
