@@ -4,7 +4,7 @@
 // Talk only (user direction Nov 29, 2026): there is no Type mode, no
 // text input, no typed messages, no chips, and no persisted chat
 // history at all. The panel is a Talk session UI: Gemini Live first
-// (lib/coach-live.ts — the SAME engine and the SAME /api/live-token
+// (the shared @shared/genie LiveSession engine and the SAME /api/live-token
 // route the voice answer capture uses; no second engine, no second
 // token route), falling back to the browser voice (Web Speech API)
 // when Live is not set up, busy, or fails. If no voice path works, the

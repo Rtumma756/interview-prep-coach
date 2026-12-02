@@ -15,25 +15,25 @@
 // downgrades. The free-tier note shows whenever Live is configured,
 // even before the mic is granted.
 //
-// English only (the other apps are English-only; IndiaInvest keeps
-// EN/TE/GU).
+// The Live engine and the browser-voice dictation both come from the
+// shared packages (Rtumma756/shared): @shared/genie (LiveSession) and
+// @shared/voice (useSpeechDictation — iOS push-to-talk, desktop
+// continuous + restart, mic priming, watchdog). English only (the other
+// apps are English-only; IndiaInvest keeps EN/TE/GU).
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import VoiceInput from "./VoiceInput";
+import { useSpeechDictation } from "@shared/voice";
 import {
-  CoachLiveSession,
+  FREE_DETAILS,
+  FREE_NOTE,
+  LiveSession,
   type LiveFailureKind,
   type LiveFetchTokenResult,
   type LiveVoiceState,
-} from "../lib/coach-live";
+} from "@shared/genie";
 import { managerCheckFor } from "../lib/generate";
 import type { PrepQuestion } from "../lib/types";
-
-const FREE_NOTE =
-  "Live voice runs on Gemini's free tier — Google may use audio to improve its products. A paid plan (about $0.84/month) keeps it private.";
-const FREE_DETAILS =
-  "The free tier costs nothing at your usage. The trade-off: Google may use your voice audio to improve its products. A paid Gemini plan costs about $0.84 a month at the same usage and does not use your audio to improve products. Nothing about the app changes — same coach, same questions, same scoring.";
 
 function buildSystemInstruction(q: PrepQuestion): string {
   const keywords = (q.keywords ?? []).slice(0, 8).join(", ");
@@ -88,6 +88,87 @@ async function fetchLiveToken(): Promise<LiveFetchTokenResult> {
   }
 }
 
+/** Browser-voice fallback: the shared dictation hook (iOS push-to-talk,
+ * desktop continuous + restart). Transcript chunks append to the answer
+ * box, never wiping typed text. */
+function BrowserVoiceFallback({
+  onTranscript,
+  disabled,
+}: {
+  onTranscript: (chunk: string) => void;
+  disabled?: boolean;
+}) {
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+  const dictation = useSpeechDictation({
+    onFinalText: (text) => onTranscriptRef.current(text),
+  });
+  const [elapsed, setElapsed] = useState(0);
+  const startTimeRef = useRef(0);
+
+  useEffect(() => {
+    if (!dictation.listening) return;
+    startTimeRef.current = Date.now();
+    setElapsed(0);
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startTimeRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dictation.listening]);
+
+  if (!dictation.supported) {
+    return (
+      <div className="d-flex align-items-center gap-2 flex-wrap">
+        <button type="button" className="btn btn-outline-secondary" disabled aria-label="Voice input not supported">
+          🎙️ Speak answer
+        </button>
+        <span className="text-muted small">
+          Voice input isn&apos;t supported in this browser — try Chrome or Safari, or type your
+          answer instead.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="d-flex align-items-center gap-2 flex-wrap">
+        <button
+          type="button"
+          className={`btn mic-btn ${dictation.listening ? "btn-danger listening" : "btn-outline-primary"}`}
+          onClick={dictation.listening ? dictation.stop : dictation.start}
+          disabled={disabled}
+          aria-pressed={dictation.listening}
+          aria-label={dictation.listening ? "Stop voice input" : "Speak your answer"}
+        >
+          {dictation.listening ? "■ Stop" : "🎙️ Speak answer"}
+        </button>
+        {dictation.listening && (
+          <span className="d-inline-flex align-items-center gap-2" role="status">
+            <span className="pulse-dot" aria-hidden="true" />
+            <strong>Listening… {fmtElapsed(elapsed)}</strong>
+            <span className="text-muted small">speak naturally — tap Stop when done</span>
+          </span>
+        )}
+      </div>
+      {dictation.listening && dictation.heardSoFar && (
+        <p className="text-muted small fst-italic mt-2 mb-0" aria-live="polite">
+          Hearing: “{dictation.heardSoFar}”
+        </p>
+      )}
+      {dictation.listening && dictation.hint && (
+        <p className="text-muted small mt-2 mb-0">{dictation.hint}</p>
+      )}
+      {dictation.note && (
+        <div className="alert alert-warning py-2 mt-2 mb-0" role="alert">
+          {dictation.note}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function LiveVoiceAnswer({
   question: q,
   onTranscript,
@@ -114,7 +195,7 @@ export default function LiveVoiceAnswer({
   const [showFreeDetails, setShowFreeDetails] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
 
-  const sessionRef = useRef<CoachLiveSession | null>(null);
+  const sessionRef = useRef<LiveSession | null>(null);
   const timerRef = useRef<number | null>(null);
   const startTimeRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
@@ -211,7 +292,7 @@ export default function LiveVoiceAnswer({
     setNotice("");
     setInterim("");
     setFeedbackSent(false);
-    const session = new CoachLiveSession({
+    const session = new LiveSession({
       fetchToken: fetchLiveToken,
       systemInstruction: buildSystemInstruction(questionRef.current),
       callbacks: {
@@ -372,7 +453,7 @@ export default function LiveVoiceAnswer({
 
       {path === "browser" && !micDenied && (
         <div className="mt-2">
-          <VoiceInput
+          <BrowserVoiceFallback
             onTranscript={(chunk) => onTranscriptRef.current(chunk)}
             disabled={disabled}
           />

@@ -9,7 +9,7 @@ import type { AnswerScore, ClearSheet, DailyDrill, ExampleAnswer, Plan, PlanInpu
 import LiveVoiceAnswer from "../components/LiveVoiceAnswer";
 import Genie from "../components/Genie";
 import { buildGenieContext } from "../lib/genie";
-import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "../lib/speech";
+import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "@shared/voice";
 
 const PLANS_KEY = "ipc-plans-v1";
 const ANSWERS_KEY = "ipc-answers-v1";

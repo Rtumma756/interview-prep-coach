@@ -1,23 +1,20 @@
 /**
- * Gemini Live voice engine for Interview Prep Coach — the "live voice"
- * path for capturing spoken answers to practice questions.
+ * Shared Gemini Live voice engine — the "live voice" path for Genie Talk
+ * in any app.
  *
- * Adapted from IndiaInvest Genie (lib/genie-live.ts), English only:
- * no language toggle, no market tool. Gemini Live is a native
- * speech-to-speech session: it reads the question aloud, listens to
- * the candidate's answer, and transcribes it into the answer box.
- * Barge-in (interrupt the coach mid-sentence) and sub-second
- * turn-taking come with it.
+ * Base: Interview Prep Coach's lib/coach-live.ts (itself adapted from
+ * IndiaInvest's lib/genie-live.ts), plus the IndiaInvest mic gate carried
+ * over in full (see micSendAllowed / sendMicAudio / interruptByUser
+ * below). Gemini Live is a native speech-to-speech session: it listens
+ * AND speaks, with barge-in (interrupt Genie mid-sentence) and
+ * sub-second turn-taking.
  *
  * Free tier: model gemini-3.8-live on the Gemini free tier ($0 at the
  * user's usage; input/output audio free up to the published caps, hard
  * stop on 429 — no charge). The browser never sees the API key: the
- * session connects with a short-lived ephemeral token minted by
- * /api/live-token (single use, 1 minute to start, 30 min expiry).
- *
- * Scoring is NOT done by the voice model: scores always come from the
- * existing client-side keyword rubric (lib/generate.ts scoreAnswer).
- * The model only reads the question, listens, and transcribes.
+ * session connects with a short-lived ephemeral token minted by the
+ * app's token route (the app supplies `fetchToken`; the route itself
+ * stays in the app — see ./token.ts for the shared client helper).
  *
  * Audio: mic via getUserMedia + AudioWorklet, resampled to 16 kHz PCM
  * in the worklet; model audio comes back as 24 kHz PCM and is played
@@ -32,19 +29,21 @@
  *    handled the same way);
  *  - one automatic reconnect on an unexpected drop, using the session
  *    resumption handle + a fresh token; after that the failure is
- *    surfaced honestly and the answer capture falls back (browser voice
- *    / typing).
+ *    surfaced honestly and the caller falls back (browser voice).
  *
- * Test hook (no production effect): when `window.__COACH_LIVE_TEST__`
+ * Test hook (no production effect): when `window.__SHARED_LIVE_TEST__`
  * is set, `connect` is taken from there instead of the real SDK, and
- * `idleMs` overrides the idle timeout — the Playwright suite drives
- * the whole engine through a mock transport this way.
+ * `idleMs` / `maxSessionMs` override the timers — a Playwright suite
+ * drives the whole engine through a mock transport this way. Legacy
+ * alias for Interview Prep Coach: `window.__COACH_LIVE_TEST__` is
+ * accepted as a fallback hook name, and the debug object is written to
+ * BOTH `window.__SHARED_LIVE_DEBUG__` and `window.__COACH_LIVE_DEBUG__`,
+ * so the existing Interview Prep suite keeps passing without edits.
  */
 import {
   GoogleGenAI,
   Modality,
   type LiveServerMessage,
-  type Session,
   type Tool,
 } from "@google/genai";
 
@@ -56,6 +55,16 @@ export const LIVE_OUTPUT_RATE = 24000;
 export const LIVE_IDLE_END_MS = 60_000;
 /** Proactive resumption reconnect before the server ends a long call. */
 export const LIVE_MAX_SESSION_MS = 9 * 60 * 1000;
+/** After the last model buffer drains, hold the mic gate this long so
+ * the speaker echo dies before the mic opens again. */
+export const MIC_GATE_TAIL_MS = 250;
+/** Tap-to-interrupt window: after the user taps the mic circle while
+ * Genie speaks, the mic stays open this long for their voice to reach
+ * the server and end the model's turn for real. */
+export const BARGE_IN_WINDOW_MS = 5_000;
+/** A resumption held back because the model was speaking reconnects
+ * no later than this after it fell due (server session cap). */
+export const RESUMPTION_GRACE_MS = 60_000;
 
 export type LiveVoiceState = "connecting" | "listening" | "speaking" | "ended";
 export type LiveFailureKind =
@@ -110,20 +119,27 @@ export interface LiveTransport {
   }) => Promise<LiveSessionLike>;
 }
 
-interface TestHook {
+interface LiveTestHook {
   connect?: LiveTransport["connect"];
   idleMs?: number;
+  /** Proactive-resumption override (tests only) — defaults to LIVE_MAX_SESSION_MS. */
+  maxSessionMs?: number;
 }
 
-function getTestHook(): TestHook | null {
+function getTestHook(): LiveTestHook | null {
   if (typeof window === "undefined") return null;
-  const hook = (window as unknown as { __COACH_LIVE_TEST__?: TestHook }).__COACH_LIVE_TEST__;
+  const w = window as unknown as {
+    __SHARED_LIVE_TEST__?: LiveTestHook;
+    /** Legacy alias for Interview Prep Coach's suite. */
+    __COACH_LIVE_TEST__?: LiveTestHook;
+  };
+  const hook = w.__SHARED_LIVE_TEST__ ?? w.__COACH_LIVE_TEST__;
   return hook && typeof hook === "object" ? hook : null;
 }
 
 /** AudioWorklet processor: resample mic input to 16 kHz Int16 PCM. */
 const CAPTURE_WORKLET = `
-class CoachCaptureProcessor extends AudioWorkletProcessor {
+class SharedCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.step = sampleRate / 16000;
@@ -160,7 +176,7 @@ class CoachCaptureProcessor extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('coach-capture', CoachCaptureProcessor);
+registerProcessor('shared-capture', SharedCaptureProcessor);
 `;
 
 function pcmToBase64(pcm: Int16Array): string {
@@ -190,22 +206,24 @@ export type LiveToolHandler = (
   args: Record<string, unknown>,
 ) => Promise<unknown>;
 
-export interface CoachLiveOptions {
+export interface LiveSessionOptions {
   fetchToken: () => Promise<LiveFetchTokenResult>;
   systemInstruction: string;
   callbacks: LiveEngineCallbacks;
-  /** Function tools for the session (Genie Talk only — the answer
-   * capture uses liveTools(), i.e. none). Executed client-side
-   * against already-loaded app data; zero extra API cost. */
+  /** Function tools for the session (Genie Talk only — answer capture
+   * uses liveTools(), i.e. none). Executed client-side against
+   * already-loaded app data; zero extra API cost. */
   tools?: Tool[];
-  /** Handler for a function tool call. Absent for answer capture. */
+  /** Handler for a function tool call. Absent when there are no tools. */
   onToolCall?: LiveToolHandler;
   /** Idle auto-end override (tests only) — defaults to LIVE_IDLE_END_MS. */
   idleMs?: number;
+  /** Proactive-resumption override (tests only) — defaults to LIVE_MAX_SESSION_MS. */
+  maxSessionMs?: number;
 }
 
-export class CoachLiveSession {
-  private opts: CoachLiveOptions;
+export class LiveSession {
+  private opts: LiveSessionOptions;
   private session: LiveSessionLike | null = null;
   private audioCtx: AudioContext | null = null;
   private micStream: MediaStream | null = null;
@@ -221,8 +239,33 @@ export class CoachLiveSession {
   private maxSessionTimer: ReturnType<typeof setTimeout> | null = null;
   private userTranscript = "";
   private modelTranscript = "";
+  /** Mic gate: while the model is speaking, the mic stream is NOT sent
+   * to the server — on a phone the speaker's own voice reaches the mic
+   * and the server VAD reads it as the user interrupting, which cuts
+   * Genie's reply mid-sentence. `micGateUntil` is the earliest time
+   * mic frames may flow again after playback drains (echo tail). */
+  private micGateUntil = 0;
+  /** Set by a deliberate tap on the mic circle while Genie speaks:
+   * the user means to interrupt, so mic frames flow again even while
+   * the model is still generating (the server VAD then ends its turn
+   * for real). Cleared on `interrupted`, `turnComplete`, or timeout. */
+  private bargeInOpen = false;
+  private bargeInTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Snapshot push that arrived while the model was speaking: held
+   * back (a user-role turn injected mid-generation cuts the reply)
+   * and sent when the turn completes. */
+  private pendingSnapshot: string | null = null;
+  /** The 9-min (or goAway) resumption fell due while the model was
+   * speaking: held back until the turn completes instead of cutting
+   * the reply to reconnect. A hard deadline reconnects regardless. */
+  private resumptionPending = false;
+  private resumptionDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How the last playback stop happened: an `interrupted` stop means
+   * the user is speaking right now, so no echo-tail delay applies;
+   * a natural drain gets the tail. Reset when new audio starts. */
+  private lastPlaybackStopReason: "interrupt" | null = null;
 
-  constructor(opts: CoachLiveOptions) {
+  constructor(opts: LiveSessionOptions) {
     this.opts = opts;
   }
 
@@ -233,16 +276,81 @@ export class CoachLiveSession {
     this.debug();
   }
 
-  /** Test-only: expose state + playback activity when the test hook is
-   * present, so Playwright can prove barge-in stops playback and the
-   * idle timer ends the session. No production effect. */
+  /** Test-only: expose state + playback/gate activity when the test
+   * hook is present, so Playwright can prove barge-in stops playback
+   * and the idle timer ends the session. Written to both the shared
+   * name and the legacy `__COACH_LIVE_DEBUG__` alias (Interview Prep
+   * Coach's suite reads the legacy name). No production effect. */
   private debug() {
     if (typeof window === "undefined" || !getTestHook()) return;
-    (window as unknown as { __COACH_LIVE_DEBUG__?: unknown }).__COACH_LIVE_DEBUG__ = {
+    const dbg = {
       state: this.state,
       playing: this.playSources.size > 0,
       hasResumptionHandle: this.resumptionHandle !== null,
+      gated: !this.micSendAllowed(),
+      pendingSnapshot: this.pendingSnapshot !== null,
+      resumptionPending: this.resumptionPending,
+      bargeInOpen: this.bargeInOpen,
     };
+    const w = window as unknown as {
+      __SHARED_LIVE_DEBUG__?: unknown;
+      /** Legacy alias for Interview Prep Coach's suite. */
+      __COACH_LIVE_DEBUG__?: unknown;
+    };
+    w.__SHARED_LIVE_DEBUG__ = dbg;
+    w.__COACH_LIVE_DEBUG__ = dbg;
+  }
+
+  /** May mic audio flow to the server right now? Closed while the
+   * model is speaking or its audio is still playing (echo guard),
+   * and for a short tail after playback drains — unless the user
+   * deliberately tapped to interrupt (bargeInOpen). */
+  micSendAllowed(): boolean {
+    if (this.ended || this.bargeInOpen) return !this.ended;
+    if (this.state === "speaking" || this.playSources.size > 0) return false;
+    return Date.now() >= this.micGateUntil;
+  }
+
+  /** One send site for mic audio (worklet + ScriptProcessor paths):
+   * drops frames while the mic gate is closed — while the model is
+   * speaking, the mic hears the speaker, and the server VAD would
+   * read that echo as the user interrupting and cut the reply. */
+  private sendMicAudio(pcm: Int16Array) {
+    if (!this.session || !pcm.length || !this.micSendAllowed()) return;
+    try {
+      this.session.sendRealtimeInput({
+        audio: { data: pcmToBase64(pcm), mimeType: `audio/pcm;rate=${LIVE_INPUT_RATE}` },
+      });
+    } catch {
+      /* session closing */
+    }
+  }
+
+  /** The user tapped the mic circle while Genie was speaking: stop
+   * its reply at once and open the mic so their voice — not the
+   * speaker's echo — reaches the server and ends the model's turn
+   * for real. No-op when nothing is playing. */
+  interruptByUser() {
+    if (this.ended) return;
+    if (this.state !== "speaking" && this.playSources.size === 0) return;
+    this.stopPlayback("interrupt");
+    this.setState("listening");
+    this.touchActivity();
+    this.bargeInOpen = true;
+    if (this.bargeInTimer) clearTimeout(this.bargeInTimer);
+    this.bargeInTimer = setTimeout(() => {
+      this.bargeInOpen = false;
+      this.debug();
+    }, BARGE_IN_WINDOW_MS);
+    this.debug();
+  }
+
+  private clearBargeIn() {
+    this.bargeInOpen = false;
+    if (this.bargeInTimer) {
+      clearTimeout(this.bargeInTimer);
+      this.bargeInTimer = null;
+    }
   }
 
   private touchActivity() {
@@ -257,9 +365,7 @@ export class CoachLiveSession {
     return this.userTranscript.trim();
   }
 
-  /** Send a plain instruction turn to the model (no new turn). Used to
-   * ask the model to read the question aloud once the session opens,
-   * and to read scored feedback aloud afterwards. */
+  /** Send a plain instruction turn to the model (no new turn). */
   sendInstruction(text: string) {
     if (!this.session || this.ended) return;
     try {
@@ -272,13 +378,32 @@ export class CoachLiveSession {
     }
   }
 
-  /** Genie Talk: push a fresh data snapshot into the running session
-   * (no new turn), so the model answers from current numbers when the
-   * app's data changes mid-conversation. Same channel as
-   * sendInstruction — this is only a named entry point so the Genie
-   * panel reads clearly. */
+  /** Push a fresh data snapshot into the running session (no new
+   * turn), so the model answers from current numbers when the app's
+   * data changes mid-conversation. Never injected while the model is
+   * generating — the server treats a user-role turn as new user input
+   * and cuts the reply to answer it. While the model speaks the
+   * snapshot is held and sent when the turn completes (finishTurn). */
   pushSnapshot(snapshotText: string) {
-    this.sendInstruction(snapshotText);
+    if (!this.session || this.ended) return;
+    if (this.state === "speaking" || this.playSources.size > 0 || this.bargeInOpen) {
+      this.pendingSnapshot = snapshotText;
+      this.debug();
+      return;
+    }
+    this.sendSnapshotNow(snapshotText);
+  }
+
+  private sendSnapshotNow(snapshotText: string) {
+    if (!this.session || this.ended) return;
+    try {
+      this.session.sendClientContent({
+        turns: [{ role: "user", parts: [{ text: snapshotText }] }],
+        turnComplete: false,
+      });
+    } catch {
+      /* session closing — ignore */
+    }
   }
 
   /** Start the session: token -> mic -> Live connect. */
@@ -322,6 +447,12 @@ export class CoachLiveSession {
       if (this.ended) return;
       this.fail(isRateLimitError(e) ? "rate-limited" : "unavailable");
       return;
+    }
+    // Test-only: expose the session so Playwright can drive engine
+    // methods directly (pushSnapshot / interruptByUser) without going
+    // through app state changes. No production effect.
+    if (getTestHook()) {
+      (window as unknown as { __SHARED_LIVE_SESSION__?: LiveSession }).__SHARED_LIVE_SESSION__ = this;
     }
     this.startTimers();
   }
@@ -381,8 +512,16 @@ export class CoachLiveSession {
       this.resumptionHandle = msg.sessionResumptionUpdate.newHandle;
     }
     if (msg.goAway) {
-      // Server will end the call soon — resume proactively instead.
-      void this.reconnectWithResumption();
+      // Server will end the call soon — resume proactively instead,
+      // but not mid-reply: hold it until the turn completes (a
+      // reconnect now would cut the reply to save the call).
+      if (this.state === "speaking" || this.playSources.size > 0) {
+        this.resumptionPending = true;
+        this.armResumptionDeadline();
+        this.debug();
+      } else {
+        void this.reconnectWithResumption();
+      }
       return;
     }
     if (msg.toolCall?.functionCalls?.length) {
@@ -415,8 +554,11 @@ export class CoachLiveSession {
       }
     }
     if (content?.interrupted) {
-      // Barge-in: the user spoke over the coach — stop playback at once.
-      this.stopPlayback();
+      // Barge-in: the user spoke over Genie — stop playback at once.
+      // The mic gate opens immediately (no echo tail): the user is
+      // speaking right now and their first words must not be dropped.
+      this.clearBargeIn();
+      this.stopPlayback("interrupt");
       this.setState("listening");
       this.touchActivity();
     }
@@ -466,6 +608,23 @@ export class CoachLiveSession {
     this.modelTranscript = "";
     this.setState("listening");
     this.touchActivity();
+    this.clearBargeIn();
+    // A snapshot held back while the model spoke goes out now that
+    // the turn is over — never injected mid-generation.
+    if (this.pendingSnapshot) {
+      const snap = this.pendingSnapshot;
+      this.pendingSnapshot = null;
+      this.sendSnapshotNow(snap);
+    }
+    // A resumption held back while the model spoke happens now.
+    if (this.resumptionPending) {
+      this.resumptionPending = false;
+      if (this.resumptionDeadlineTimer) {
+        clearTimeout(this.resumptionDeadlineTimer);
+        this.resumptionDeadlineTimer = null;
+      }
+      void this.reconnectWithResumption();
+    }
     if (!user && !model) return;
     this.opts.callbacks.onTurnComplete(user, model);
   }
@@ -478,6 +637,15 @@ export class CoachLiveSession {
 
   private async reconnect() {
     if (this.ended) return;
+    // Any reconnect consumes a pending resumption (the goAway /
+    // max-session hold-back must not fire a second reconnect after
+    // this one).
+    this.resumptionPending = false;
+    if (this.resumptionDeadlineTimer) {
+      clearTimeout(this.resumptionDeadlineTimer);
+      this.resumptionDeadlineTimer = null;
+    }
+    this.clearBargeIn();
     this.closeSessionOnly();
     this.stopPlayback();
     const tokenResult = await this.opts.fetchToken();
@@ -523,9 +691,33 @@ export class CoachLiveSession {
       }
     }, 1000);
     if (this.maxSessionTimer) clearTimeout(this.maxSessionTimer);
+    const maxSessionMs = this.opts.maxSessionMs ?? hook?.maxSessionMs ?? LIVE_MAX_SESSION_MS;
     this.maxSessionTimer = setTimeout(() => {
-      if (!this.ended) void this.reconnectWithResumption();
-    }, LIVE_MAX_SESSION_MS);
+      if (this.ended) return;
+      // Never cut a reply to reconnect: if the model is speaking,
+      // hold the resumption until the turn completes (finishTurn) —
+      // with a hard deadline so a very long turn cannot run past the
+      // server's session cap.
+      if (this.state === "speaking" || this.playSources.size > 0) {
+        this.resumptionPending = true;
+        this.armResumptionDeadline();
+        this.debug();
+        return;
+      }
+      void this.reconnectWithResumption();
+    }, maxSessionMs);
+  }
+
+  /** Hard deadline for a held-back resumption: reconnect regardless
+   * once it fires, so a very long turn cannot outrun the server cap. */
+  private armResumptionDeadline() {
+    if (this.resumptionDeadlineTimer) clearTimeout(this.resumptionDeadlineTimer);
+    this.resumptionDeadlineTimer = setTimeout(() => {
+      this.resumptionDeadlineTimer = null;
+      if (this.ended || !this.resumptionPending) return;
+      this.resumptionPending = false;
+      void this.reconnectWithResumption();
+    }, RESUMPTION_GRACE_MS);
   }
 
   private async startMic(): Promise<void> {
@@ -551,20 +743,27 @@ export class CoachLiveSession {
     try {
       const blob = new Blob([CAPTURE_WORKLET], { type: "application/javascript" });
       const url = URL.createObjectURL(blob);
-      await ctx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
-      const worklet = new AudioWorkletNode(ctx, "coach-capture");
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // AudioWorklet.addModule can hang forever in headless Chromium
+        // (and on some devices): race it against a 5s timeout so a hung
+        // load falls through to the ScriptProcessor path below instead
+        // of stalling the Live session before it ever connects.
+        await Promise.race([
+          ctx.audioWorklet.addModule(url),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("AudioWorklet addModule timed out")), 5000);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        URL.revokeObjectURL(url);
+      }
+      const worklet = new AudioWorkletNode(ctx, "shared-capture");
       worklet.port.onmessage = (e: MessageEvent) => {
         if (this.ended || !this.session) return;
         const pcm = new Int16Array(e.data as ArrayBuffer);
-        if (!pcm.length) return;
-        try {
-          this.session.sendRealtimeInput({
-            audio: { data: pcmToBase64(pcm), mimeType: `audio/pcm;rate=${LIVE_INPUT_RATE}` },
-          });
-        } catch {
-          /* session closing */
-        }
+        this.sendMicAudio(pcm);
       };
       node = worklet;
     } catch {
@@ -598,13 +797,7 @@ export class CoachLiveSession {
           const s = Math.max(-1, Math.min(1, out[n]));
           pcm[n] = s < 0 ? s * 0x8000 : s * 0x7fff;
         }
-        try {
-          this.session.sendRealtimeInput({
-            audio: { data: pcmToBase64(pcm), mimeType: `audio/pcm;rate=${LIVE_INPUT_RATE}` },
-          });
-        } catch {
-          /* session closing */
-        }
+        this.sendMicAudio(pcm);
       };
       node = proc;
     }
@@ -623,6 +816,9 @@ export class CoachLiveSession {
 
   private playAudio(base64: string) {
     if (!this.audioCtx || this.ended) return;
+    // The user tapped to interrupt: the model is being cut off on
+    // purpose — do not play its tail while the user takes the turn.
+    if (this.bargeInOpen) return;
     const ctx = this.audioCtx;
     let pcm: Int16Array;
     try {
@@ -631,6 +827,7 @@ export class CoachLiveSession {
       return;
     }
     if (!pcm.length) return;
+    this.lastPlaybackStopReason = null;
     const buffer = ctx.createBuffer(1, pcm.length, LIVE_OUTPUT_RATE);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
@@ -648,12 +845,22 @@ export class CoachLiveSession {
     this.debug();
     src.onended = () => {
       this.playSources.delete(src);
+      if (this.playSources.size === 0 && !this.bargeInOpen) {
+        // Last model buffer drained: hold the mic gate a short tail
+        // so the speaker echo dies before the mic opens again. No
+        // tail after a barge-in stop — the user is speaking now.
+        this.micGateUntil =
+          Date.now() + (this.lastPlaybackStopReason === "interrupt" ? 0 : MIC_GATE_TAIL_MS);
+      }
       this.debug();
     };
   }
 
-  /** Barge-in / End: stop every scheduled playback buffer at once. */
-  private stopPlayback() {
+  /** Barge-in / End: stop every scheduled playback buffer at once.
+   * `reason` records how the stop happened, so the mic-gate tail
+   * after the drain knows whether the user is speaking right now. */
+  private stopPlayback(reason: "interrupt" | null = null) {
+    this.lastPlaybackStopReason = reason;
     for (const src of this.playSources) {
       try {
         src.stop();
@@ -704,6 +911,13 @@ export class CoachLiveSession {
       clearTimeout(this.maxSessionTimer);
       this.maxSessionTimer = null;
     }
+    if (this.resumptionDeadlineTimer) {
+      clearTimeout(this.resumptionDeadlineTimer);
+      this.resumptionDeadlineTimer = null;
+    }
+    this.clearBargeIn();
+    this.resumptionPending = false;
+    this.pendingSnapshot = null;
     this.stopPlayback();
     this.closeSessionOnly();
     if (this.captureNode) {
@@ -733,8 +947,11 @@ export class CoachLiveSession {
   }
 }
 
-/** No function tools: the coach only captures answers. Scores come from
- * the client-side keyword rubric, never from the voice model. */
+/** Compatibility alias for the Interview Prep Coach engine name. */
+export { LiveSession as CoachLiveSession };
+
+/** No function tools: the app supplies its own tools (or none) via
+ * LiveSessionOptions. Scores / answers never come from the voice model. */
 export function liveTools(): Tool[] {
   return [];
 }
