@@ -2107,23 +2107,40 @@ function PracticeView(props: PracticeViewProps) {
       : null;
   }, [plan, props.answers]);
 
+  /** Jump-scroll a card to the top at once, in every browser.
+   * "instant" alone is not enough: a browser that does not know the
+   * "instant" keyword treats it as "auto", and Bootstrap's smooth
+   * scroll-behavior on :root then ANIMATES the jump — the Nov 29
+   * symptom (tap Q1, still looking at Q13 a second later). Forcing the
+   * root to "auto" for the jump makes it a single jump everywhere; the
+   * previous value is restored right after (the scroll itself is
+   * synchronous, so restoring immediately is safe). */
+  function instantScrollTo(el: HTMLElement) {
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    el.scrollIntoView({ behavior: "instant", block: "start" });
+    root.style.scrollBehavior = prev;
+  }
+
   /** Scroll a question card exactly to the top of the viewport.
    * MUST be instant, not "auto": Bootstrap 5.3 sets `scroll-behavior:
    * smooth` on :root, so behavior "auto" ANIMATES the scroll over ~1–1.5s
    * for a long list — anyone checking <1s after the click sees the page
    * mid-scroll several cards short (jump Q23 → Q19, drill Q4 → Q3, twice
-   * in a row). "instant" overrides the CSS smooth scrolling. The sticky
+   * in a row). "instant" overrides the CSS smooth scrolling — see
+   * instantScrollTo for the browsers that ignore that keyword. The sticky
    * navbar is handled by .question-card's scroll-margin-top (90px). A rAF
    * re-check corrects the position once if layout shifted after the
    * scroll (fonts, panels). */
   function scrollToQuestionCard(id: string) {
     const el = document.getElementById(`q-${id}`);
     if (!el) return;
-    el.scrollIntoView({ behavior: "instant", block: "start" });
+    instantScrollTo(el);
     requestAnimationFrame(() => {
       const top = el.getBoundingClientRect().top;
       if (top < 70 || top > 160) {
-        el.scrollIntoView({ behavior: "instant", block: "start" });
+        instantScrollTo(el);
       }
     });
   }
@@ -2151,7 +2168,7 @@ function PracticeView(props: PracticeViewProps) {
     if (el) {
       // Instant: see scrollToQuestionCard — Bootstrap's smooth
       // scroll-behavior would animate this and land mid-list.
-      el.scrollIntoView({ behavior: "instant", block: "start" });
+      instantScrollTo(el);
       props.onPendingScrollDone();
     }
     // Card not rendered yet: leave it parked; this effect re-runs when
