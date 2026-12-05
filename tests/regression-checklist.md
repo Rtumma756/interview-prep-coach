@@ -20,6 +20,7 @@ phone check — run it after each fix or update, before shipping.
 | A8 | Role title never doubles | `displayRole` exists in `lib/generate.ts`; no "Senior Senior" string in `lib/` or `app/` |
 | A9 | Technical answers score fairly | `scoreAnswer` in `lib/generate.ts` has the technical branch (no STAR requirement for technical) |
 | A10 | Live site up | `GET https://interview-prep-coach-seven.vercel.app/` returns 200 within 20 s |
+| A11 | Benchmark: compact Genie FAB on phones | `app/globals.css` carries the benchmark block (icon-only 56 px FAB + footer clearance at ≤576 px) |
 
 ## Manual — live browser (after each fix)
 
@@ -41,6 +42,7 @@ phone check — run it after each fix or update, before shipping.
 | M14 | Mock interview + weakness | Finish 3 mock sessions; weakness panel appears with per-category averages and named weakest questions |
 | M15 | JD + resume check | Paste a JD + resume; match score, gaps, and JD-suggested questions appear |
 | M16 | Mobile fit | At 390 px wide: no horizontal overflow, photo band visible, step flow readable, Next options clear |
+| M17 | Benchmark: floating controls at 390 px | The Genie button is a compact icon-only circle on phones and covers no primary action or line of text (role input, Focus-next, mock start, JD text); the footer scrolls clear of it. No truncated labels, no clipped pills, every bar/gauge shows its value as text. |
 
 ## Phone-only (never claim verified from this machine)
 

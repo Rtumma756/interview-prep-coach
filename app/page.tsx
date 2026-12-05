@@ -2385,13 +2385,13 @@ function PracticeView(props: PracticeViewProps) {
       </div>
       <p className="text-muted small mb-0 mt-2">
         Question mix — {mix.map((m) => `${m.aspect} ${m.count}`).join(" · ")}
-        {!domainLabel && (
-          <>
-            {" · "}No stack detected — add it to the Focus field (e.g. .NET, Java) for
-            stack-specific questions.
-          </>
-        )}
       </p>
+      {!domainLabel && (
+        <p className="text-muted small mb-0 mt-1">
+          No stack detected — add it to the Focus field (e.g. .NET, Java) for
+          stack-specific questions.
+        </p>
+      )}
 
       <div
         className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print"

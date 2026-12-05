@@ -34,6 +34,24 @@ Repo: Rtumma756/interview-prep-coach (main)
    navigation where carousels exist, less clutter, short crisp screens
    with few words, visuals over paragraphs. Do not add steps, clutter,
    or long text to a fix.
+6. **Dashboard quality benchmark (user, Dec 5, 2026):** the ChatGPT
+   "Matter financial intelligence" dashboard is the bar for every
+   screen, dashboard, report and transition in this app — clean
+   typography and hierarchy, generous spacing, restrained colour (one
+   accent + muted neutrals; colour is never the only signal, every
+   score/status carries its text label), a visible value on every
+   bar/segment, axes with units where a chart has axes, every label
+   fully legible at 390px (no truncated labels, no dropped chart
+   labels, no clipped pills, no overflow), every figure computed live
+   from the underlying data (never hard-coded showcase numbers),
+   smooth transitions between screens and states. One concrete rule:
+   a floating control must never cover a primary action or a line of
+   text at 390px — the Genie FAB is a compact icon-only circle on
+   phones (its aria-label keeps the "Talk to Genie" name) and the
+   footer carries clearance so the last content scrolls clear of it
+   (`app/globals.css`, benchmark block, Dec 5, 2026; audit found the
+   wide FAB covering the role input, Focus-next lines, the mock
+   start button and JD text at 390px).
 
 ## Proven good — core loop (never drop)
 

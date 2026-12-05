@@ -461,6 +461,37 @@ body {
 }
 
 /* Mobile: short screens, usable tap targets, no horizontal overflow. */
+/* ---- Dashboard quality benchmark (Dec 5, 2026) ----
+   ChatGPT "Matter financial intelligence" bar, applied to every
+   screen, dashboard, report and transition in this app: clean
+   typography and hierarchy, generous spacing, restrained colour
+   (one accent + muted neutrals, colour never the only signal — every
+   score/status carries its text label too), a visible value on every
+   bar/segment, axes with units where a chart has axes, every label
+   fully legible at 390px (no truncated labels, no dropped chart
+   labels, no clipped pills, no overflow), every figure computed live
+   from the underlying data (never hard-coded showcase numbers),
+   smooth transitions between screens and states.
+   One concrete consequence: a floating control must never cover a
+   primary action or a line of text at 390px. The Genie FAB is a
+   compact icon-only circle on phones (its aria-label keeps the
+   "Talk to Genie" name), and the page footer carries clearance so
+   the last content scrolls clear of it. */
+@media (max-width: 576px) {
+  .genie-fab {
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .genie-fab span {
+    display: none;
+  }
+  footer.container {
+    padding-bottom: 96px;
+  }
+}
 @media (max-width: 576px) {
   .btn {
     min-height: 44px;

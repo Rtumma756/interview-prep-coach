@@ -122,6 +122,19 @@ check(
 );
 
 // A10 — live homepage 200
+// (moved below: A11 runs first so its failure is visible even if fetch hangs)
+
+// A11 — benchmark: compact icon-only Genie FAB on phones (Dec 5, 2026).
+// A floating control must never cover a primary action or a line of
+// text at 390px; the wide "Talk to Genie" pill did, so phones get the
+// 56px circle (aria-label keeps the name) and footer clearance.
+check(
+  "A11 Genie FAB is icon-only on phones (benchmark fix)",
+  contains("app/globals.css", "Dashboard quality benchmark") &&
+    contains("app/globals.css", ".genie-fab span") &&
+    contains("app/globals.css", "width: 56px")
+);
+
 (async () => {
   try {
     const res = await fetch(LIVE_URL, {
