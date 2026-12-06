@@ -80,9 +80,10 @@ check(
 );
 
 // A4 — voice transcript appends, never wipes typed text
+// (app moved to /app on Dec 6, 2026; hero is now the root page)
 check(
   "A4 voice transcript appends (appendAnswerText wiring)",
-  contains("app/page.tsx", "appendAnswerText") &&
+  contains("app/app/page.tsx", "appendAnswerText") &&
     contains("components/LiveVoiceAnswer.tsx", "appended, never wiping")
 );
 
@@ -135,6 +136,31 @@ check(
     contains("app/globals.css", "width: 56px")
 );
 
+// A12 — hero front door (Dec 6, 2026): root is the landing page, app lives at /app
+check(
+  "A12 hero at root links into the app (Launch app -> /app)",
+  contains("app/page.tsx", "Launch app") &&
+    contains("app/page.tsx", 'href="/app"') &&
+    contains("app/page.tsx", "How it works")
+);
+check(
+  "A12 hero states free, shows 3 steps + feature cards",
+  contains("app/page.tsx", "Free forever") &&
+    contains("app/page.tsx", "Tell us the role") &&
+    contains("app/page.tsx", "Walk in ready") &&
+    contains("app/page.tsx", "Voice mock interviews")
+);
+check(
+  "A12 hero entrance animation respects reduced motion",
+  contains("app/globals.css", "@keyframes hero-enter") &&
+    contains("app/globals.css", "prefers-reduced-motion: reduce")
+);
+check(
+  "A12 app itself moved intact to /app (step count unchanged)",
+  fs.existsSync(path.join(ROOT, "app/app/page.tsx")) &&
+    contains("app/app/page.tsx", "appendAnswerText")
+);
+
 (async () => {
   try {
     const res = await fetch(LIVE_URL, {
@@ -142,8 +168,21 @@ check(
       redirect: "follow",
     });
     check("A10 live homepage returns 200", res.status === 200, `HTTP ${res.status}`);
+    const hero = await res.text();
+    check("A10 live homepage is the hero (not the app)", hero.includes("Launch app") && hero.includes("Walk into your interview ready"), "hero copy present");
   } catch (e) {
     check("A10 live homepage returns 200", false, String(e.message || e));
+  }
+
+  // A13 — live /app returns 200 (the app itself, one click from the hero)
+  try {
+    const res = await fetch(`${LIVE_URL}app`, {
+      signal: AbortSignal.timeout(20000),
+      redirect: "follow",
+    });
+    check("A13 live /app returns 200", res.status === 200, `HTTP ${res.status}`);
+  } catch (e) {
+    check("A13 live /app returns 200", false, String(e.message || e));
   }
 
   // eslint-disable-next-line no-console

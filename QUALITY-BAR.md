@@ -165,3 +165,9 @@ after EACH fix or any update to hold the good aspects above. The suite
 is the gate: no ship without green.
 
 Run it with: `npm run regression`
+
+## Hero front door (Dec 6, 2026)
+
+- **Root `/` is a landing page** (W6 pattern in `~/workspace/design-templates/TEMPLATES.md`, AppDrop/Saasbright rhythm): sticky nav with one "Open app" CTA, hero headline "Walk into your interview ready." + one-line value + dual CTA ("Launch app" / "See how it works"), proof strip (12 archetypes · 9–10 questions · 0–100 scoring · $0), How it works in 3 steps, 6 short feature cards, a "Free — really free" note, closing CTA, minimal footer. Entrance animation (fade + slide, `hero-enter` in `app/globals.css`) disabled under `prefers-reduced-motion`.
+- **The app itself moved untouched to `/app`** (`app/app/page.tsx` — only import paths changed `../` → `../../`). No app screen, data, seed, or entry flow changed; the app's step count is unchanged (the 3-vs-4-steps question is open with the user — not decided here). Saved plans/answers in localStorage are unaffected (same origin, same keys).
+- **Deploy: git push to `main`** — repo is imported into Vercel (Hobby, no env vars); a push deploys `interview-prep-coach-seven.vercel.app`.
