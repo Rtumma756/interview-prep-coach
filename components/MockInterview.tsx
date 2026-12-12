@@ -376,7 +376,7 @@ export default function MockInterview({
     setNotice("");
     setInterim("");
     const session = new LiveSession({
-      fetchToken: fetchLiveToken,
+      fetchToken: (model: string) => fetchLiveToken("/api/live-token", model),
       systemInstruction: buildSystemInstruction(flow.questions),
       callbacks: {
         onState: (state) => {

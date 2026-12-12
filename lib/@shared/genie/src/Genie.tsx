@@ -829,7 +829,7 @@ export default function Genie<Ctx = unknown>({
     const snapshot = propsRef.current.buildSnapshot(ctxRef.current, langRef.current);
     lastSnapshotRef.current = snapshot;
     const session = new LiveSession({
-      fetchToken: () => fetchLiveToken(propsRef.current.tokenRoute),
+      fetchToken: (model: string) => fetchLiveToken(propsRef.current.tokenRoute, model),
       systemInstruction: propsRef.current.buildSystemInstruction(snapshot),
       tools: propsRef.current.tools(),
       onToolCall: async (name, args) => propsRef.current.onToolCall(name, args),

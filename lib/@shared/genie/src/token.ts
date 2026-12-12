@@ -11,16 +11,28 @@ import type { LiveFetchTokenResult } from "./live";
  * 503 → no-key, 429 → rate-limited, anything else → unavailable. */
 export async function fetchLiveToken(
   route = "/api/live-token",
+  model?: string,
 ): Promise<LiveFetchTokenResult> {
   try {
-    const res = await fetch(route, { method: "POST" });
+    const res = await fetch(route, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(model ? { model } : {}),
+    });
     if (!res.ok) {
       if (res.status === 503) return { error: "no-key" };
       if (res.status === 429) return { error: "rate-limited" };
       return { error: "unavailable" };
     }
-    const data = (await res.json()) as { token?: unknown };
-    if (typeof data?.token !== "string" || !data.token) return { error: "unavailable" };
+    const data = (await res.json()) as { token?: unknown; model?: unknown };
+    // Token lock (client side): when a model was requested, only use
+    // a token the server locked to exactly that model.
+    if (
+      typeof data?.token !== "string" ||
+      !data.token ||
+      (model !== undefined && data.model !== model)
+    )
+      return { error: "unavailable" };
     return { token: data.token };
   } catch {
     return { error: "unavailable" };

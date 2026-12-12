@@ -1,7 +1,7 @@
 // Voice answer capture for a practice question — Gemini Live first,
 // browser voice second, typing always.
 //
-// Tap the mic: a Live session (gemini-3.8-live, free tier) reads the
+// Tap the mic: a Live session (gemini-4-live primary, gemini-3.8-live fallback, free tier) reads the
 // question aloud, listens to the candidate's answer, and the transcript
 // streams into the answer box (appended, never wiping typed text).
 // End the session, or let it end after ~60 s of silence — anything
@@ -71,9 +71,13 @@ function fmtElapsed(totalSeconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-async function fetchLiveToken(): Promise<LiveFetchTokenResult> {
+async function fetchLiveToken(model: string): Promise<LiveFetchTokenResult> {
   try {
-    const res = await fetch("/api/live-token", { method: "POST" });
+    const res = await fetch("/api/live-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
     if (res.status === 503) return { error: "no-key" };
     if (res.status === 429) return { error: "rate-limited" };
     if (!res.ok) return { error: "unavailable" };
@@ -82,7 +86,14 @@ async function fetchLiveToken(): Promise<LiveFetchTokenResult> {
       data && typeof data === "object" && "token" in data
         ? (data as { token?: unknown }).token
         : undefined;
-    return typeof token === "string" && token ? { token } : { error: "unavailable" };
+    const lockedModel =
+      data && typeof data === "object" && "model" in data
+        ? (data as { model?: unknown }).model
+        : undefined;
+    // Token lock (client side): only use a token locked to this model.
+    return typeof token === "string" && token && lockedModel === model
+      ? { token }
+      : { error: "unavailable" };
   } catch {
     return { error: "unavailable" };
   }
