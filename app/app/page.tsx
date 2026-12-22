@@ -344,7 +344,13 @@ function StepCarousel({
         <h2 className="h5 mb-0" data-testid="carousel-title">
           {title}
         </h2>
-        <span className="small text-muted">Drag, swipe, or use Next &rarr;</span>
+        <span className="small text-muted">
+          {index >= total - 1
+            ? "Last step \u2014 drag or swipe back, or use Previous"
+            : index === 0
+              ? "Drag, swipe, or use Next \u2192"
+              : "Drag or swipe either way, or use Previous / Next"}
+        </span>
       </div>
       <div
         className={`ipc-carousel${dragging ? " ipc-dragging" : ""}`}
@@ -916,6 +922,9 @@ export default function Home() {
       </nav>
 
       <main className="container py-4">
+        {/* JD check renders its own detailed breadcrumb; rendering this
+            one too stacked two breadcrumb bars (duplicate). */}
+        {!jdOpen && (
         <nav aria-label="Breadcrumb" className="no-print">
           <ol className="breadcrumb mb-3">
             <li className="breadcrumb-item">
@@ -955,6 +964,7 @@ export default function Home() {
             )}
           </ol>
         </nav>
+        )}
         {!mockPlanId && !jdOpen && (
           <div className="mb-4 no-print">
             <StepFlow currentStep={currentStep} planOpen={!!openPlan} onJump={handleJump} />

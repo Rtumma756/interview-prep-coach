@@ -466,6 +466,16 @@ body {
 .breadcrumb {
   flex-wrap: wrap;
 }
+/* Disabled actions (e.g. gated Next) must read as unavailable, not as a
+   solid primary button: muted fill, reduced opacity, no pointer. */
+.btn:disabled,
+.btn.disabled {
+  opacity: 0.45;
+  filter: saturate(0.35);
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
 
 /* Mobile: short screens, usable tap targets, no horizontal overflow. */
 /* ---- Dashboard quality benchmark (Dec 5, 2026) ----

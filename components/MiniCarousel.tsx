@@ -72,7 +72,13 @@ export default function MiniCarousel({
           {title}
         </h2>
         <span className="small text-muted">
-          {max < total - 1 ? "Later steps unlock as you go" : "Swipe, or use Next \u2192"}
+          {index >= max && max < total - 1
+            ? "Next unlocks when this step is done"
+            : index >= total - 1
+              ? "Last step \u2014 swipe back, or use Previous"
+              : index === 0
+                ? "Swipe, or use Next \u2192"
+                : "Swipe either way, or use Previous / Next"}
         </span>
       </div>
       <div

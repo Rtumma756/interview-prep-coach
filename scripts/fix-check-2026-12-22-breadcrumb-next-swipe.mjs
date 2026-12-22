@@ -1,0 +1,14 @@
+import { readFileSync } from "node:fs";
+const page = readFileSync("app/app/page.tsx", "utf8");
+const mini = readFileSync("components/MiniCarousel.tsx", "utf8");
+const css = readFileSync("app/globals.css", "utf8");
+let pass = 0, fail = 0;
+const check = (name, ok) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${name}`); };
+check("parent breadcrumb hidden when JD open (no duplicate)", page.includes("{!jdOpen && (") && page.includes('aria-label="Breadcrumb"'));
+check("disabled btn muted styling", /\.btn:disabled/.test(css) && css.includes("cursor: not-allowed") && css.includes("opacity: 0.45"));
+check("MiniCarousel locked copy", mini.includes("Next unlocks when this step is done"));
+check("MiniCarousel last-step copy", mini.includes("Last step") && mini.includes("swipe back"));
+check("StepCarousel last-step copy", page.includes("Last step") && page.includes("drag or swipe back"));
+check("no unconditional swipe-next copy in MiniCarousel", !mini.includes('"Swipe, or use Next \\u2192"}'));
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
