@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+/** Static audit checks (Dec 22, 2026): security headers/CSP, CSRF guard,
+ * Beta labelling, poweredBy off. No network. Exit 0 = green. */
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (r) => fs.readFileSync(path.join(ROOT, r), "utf8");
+let pass = 0, fail = 0;
+const check = (name, ok) => { console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); ok ? pass++ : fail++; };
+
+const cfg = read("next.config.ts");
+check("poweredByHeader false", cfg.includes("poweredByHeader: false"));
+check("headers on all routes", cfg.includes('source: "/:path*"'));
+for (const h of ["Content-Security-Policy", "Permissions-Policy", "microphone=(self)",
+  "Referrer-Policy", "X-Content-Type-Options", "nosniff", "X-Frame-Options", "DENY"])
+  check(`header ${h}`, cfg.includes(h));
+for (const d of ["default-src 'self'", "script-src 'self' 'unsafe-inline' blob:",
+  "worker-src 'self' blob:", "media-src 'self' blob:", "connect-src 'self' https: wss:",
+  "img-src 'self' data: blob:", "style-src 'self' 'unsafe-inline'", "font-src 'self' data:",
+  "base-uri 'self'", "form-action 'self'", "object-src 'none'", "frame-ancestors 'none'"])
+  check(`CSP ${d}`, cfg.includes(d));
+check("blob worklet still in live.ts (CSP blob: load-bearing)",
+  read("lib/@shared/genie/src/live.ts").includes("URL.createObjectURL"));
+
+const api = read("app/api/live-token/route.ts");
+check("CSRF Sec-Fetch-Site guard", api.includes("sec-fetch-site") && api.includes("cross-site"));
+check("CSRF Origin/Host guard", api.includes('headers.get("origin")') && api.includes("new URL(origin).host"));
+check("cross-site returns 403", api.includes("cross_site_forbidden") && api.includes("status: 403"));
+check("oversize Content-Length 413", api.includes("256 * 1024") && api.includes("status: 413"));
+check("GET configured check intact", api.includes("configured: Boolean(process.env.GEMINI_API_KEY)"));
+
+check("Beta in layout title", read("app/layout.tsx").includes("Interview Prep Coach (Beta)"));
+check("Beta in hero title + visible badge",
+  read("app/page.tsx").includes("(Beta)") && read("app/page.tsx").includes(">Beta</span>"));
+check("Beta badge in app navbar", read("app/app/page.tsx").includes(">Beta</span>"));
+const css = read("app/globals.css");
+check("overflow-x guard", css.includes("overflow-x: clip"));
+check("44px touch targets", css.includes("min-height: 44px"));
+check("Genie Talk-only invariant intact",
+  read("lib/genie.ts").includes("never offer help by text or typing"));
+
+console.log(`\nAUDIT CHECK: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

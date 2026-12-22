@@ -47,7 +47,39 @@ function isoIn(minutes: number): string {
   return new Date(Date.now() + minutes * 60 * 1000).toISOString();
 }
 
-export async function POST(): Promise<NextResponse> {
+/**
+ * CSRF / abuse guard (Dec 22, 2026 audit): this POST mints a token, so
+ * reject cross-site browser requests (Sec-Fetch-Site: cross-site, or an
+ * Origin whose host differs from Host) with 403 before minting.
+ * Requests with no Origin/Sec-Fetch-Site (non-browser clients) pass —
+ * residual noted in QA-REPORT-2026-12-22-audit.md. The route reads no
+ * body; an oversize declared Content-Length is rejected 413 anyway.
+ */
+function guard(request: Request): NextResponse | null {
+  const len = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(len) && len > 256 * 1024) {
+    return NextResponse.json({ error: "payload_too_large" }, { status: 413 });
+  }
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return NextResponse.json({ error: "cross_site_forbidden" }, { status: 403 });
+  }
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  if (origin && host) {
+    try {
+      if (new URL(origin).host !== host) {
+        return NextResponse.json({ error: "cross_site_forbidden" }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "cross_site_forbidden" }, { status: 403 });
+    }
+  }
+  return null;
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const blocked = guard(request);
+  if (blocked) return blocked;
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(

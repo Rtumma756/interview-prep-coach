@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Interview Prep Coach — Walk in ready",
+  title: "Interview Prep Coach (Beta) — Walk in ready",
   description:
-    "Key in a role and get a complete one-day prep plan: an hour-blocked sprint, coached interview questions with instant scoring, hands-on drills, and a print-ready cheat sheet. Free — no sign-up, no cost.",
+    "(Beta) Key in a role and get a complete one-day prep plan: an hour-blocked sprint, coached interview questions with instant scoring, hands-on drills, and a print-ready cheat sheet. Free — no sign-up, no cost.",
 };
 
 const STEPS = [
@@ -108,6 +108,7 @@ export default function HeroPage() {
                   </a>
                 </div>
                 <p className="hero-free mt-3 mb-0">
+                  <span className="badge text-bg-warning">Beta</span>{" "}
                   <span className="badge text-bg-success">Free forever</span>{" "}
                   No paywall. No billing. No account.
                 </p>

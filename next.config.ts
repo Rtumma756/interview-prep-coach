@@ -1,7 +1,49 @@
 import type { NextConfig } from "next";
 
+/**
+ * Security headers (Dec 22, 2026 audit).
+ *
+ * CSP notes — load-bearing allowances, do not tighten without testing
+ * voice on a real phone:
+ * - script-src 'unsafe-inline': Next.js inline bootstrap + the inline
+ *   theme script in app/layout.tsx. Residual risk, noted in QA report.
+ * - script-src/worker-src blob: Genie Live capture loads its
+ *   AudioWorklet processor from a blob: URL
+ *   (lib/@shared/genie/src/live.ts, URL.createObjectURL).
+ * - media-src blob:: recorded/played audio blobs.
+ * - connect-src https: wss:: Gemini Live websocket + token mint.
+ *   Broad by necessity (Google endpoints); residual noted in QA report.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' blob:",
+  "worker-src 'self' blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self' https: wss:",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: CSP },
+  // Microphone is required for voice answers / Genie Talk (self only).
+  { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=()" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
 };
 
 export default nextConfig;

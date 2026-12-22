@@ -725,3 +725,12 @@ body {
   .hero-value { font-size: 1.05rem; }
   .hero-proof .container { gap: 0.75rem; }
 }
+
+/* --- Audit Dec 22, 2026 (additive): 44px touch targets + overflow guard.
+   html,body already overflow-x: clip above; reaffirm + bump .btn-sm
+   (was 40px on phones) to the 44px minimum. --- */
+html, body { overflow-x: clip; max-width: 100%; }
+@media (max-width: 576px) {
+  .btn, .btn-sm, .hero-nav-link { min-height: 44px; }
+  .hero-nav-link { display: inline-flex; align-items: center; }
+}

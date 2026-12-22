@@ -890,8 +890,8 @@ export default function Home() {
         className="navbar sticky-top no-print"
         style={{ background: "var(--ipc-surface)", borderBottom: "1px solid var(--ipc-border)" }}
       >
-        <div className="container d-flex justify-content-between align-items-center">
-          <span className="navbar-brand mb-0">Interview Prep Coach</span>
+        <div className="container d-flex justify-content-between align-items-center flex-wrap row-gap-1">
+          <span className="navbar-brand mb-0">Interview Prep Coach{" "}<span className="badge text-bg-warning align-middle" style={{ fontSize: "0.65rem" }}>Beta</span></span>
           <div className="d-flex gap-2 align-items-center">
             {openPlan && (
               <button
