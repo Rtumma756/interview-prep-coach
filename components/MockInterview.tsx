@@ -556,7 +556,28 @@ export default function MockInterview({
       <button type="button" className="btn btn-link ps-0 no-print" onClick={onBack}>
         ← Back to practice
       </button>
-      <MiniCarousel label="Mock interview" total={3} index={step} onChange={setStep} title={titles[step]}>
+      <MiniCarousel
+        label="Mock interview"
+        total={3}
+        index={step}
+        onChange={(i) =>
+          setStep(
+            Math.max(
+              0,
+              Math.min(i, savedSession ? 2 : questions.length > 0 ? 1 : 0),
+            ),
+          )
+        }
+        title={titles[step]}
+        maxIndex={savedSession ? 2 : questions.length > 0 ? 1 : 0}
+        gateHint={
+          savedSession
+            ? undefined
+            : questions.length > 0
+              ? "Finish the mock to unlock your results \u2014 Next can\u2019t skip the interview."
+              : "Tap \u201cStart mock interview\u201d to begin \u2014 the talk and results steps unlock as you go."
+        }
+      >
         {step === 0 && (
           <div className="card p-4 fade-in">
             <div className="flow-hero mb-3" aria-hidden="true">
@@ -579,9 +600,11 @@ export default function MockInterview({
               {plan.input.level}
             </p>
             <p className="text-muted small mb-3">
-              {sessionCount} mock {sessionCount === 1 ? "session" : "sessions"}{" "}
-              done — {Math.max(0, 3 - sessionCount)}{" "}
-              {sessionCount >= 3 ? "— your weakness analysis is ready." : "more to unlock your weakness analysis."}
+              {Math.min(sessionCount, 3)} of 3 mock sessions done toward
+              your weakness analysis
+              {sessionCount >= 3
+                ? ` \u2014 it is ready on the home screen (${sessionCount} finished in total).`
+                : ` \u2014 ${3 - sessionCount} more to unlock it.`}
             </p>
             <div className="mb-3" role="group" aria-label="How many questions">
               <span className="form-label fw-semibold me-2">Questions:</span>
@@ -806,7 +829,14 @@ export default function MockInterview({
               <>
                 <p className="mb-1">
                   <strong>Average: {savedSession.avgScore ?? "—"}/100</strong>{" "}
-                  across {savedSession.turns.length} questions
+                  across{" "}
+                  {savedSession.turns.reduce(
+                    (n, t) =>
+                      n + (t.score ? 1 : 0) + (t.followUpScore ? 1 : 0),
+                    0,
+                  )}{" "}
+                  scored answers (base + follow-up) from{" "}
+                  {savedSession.turns.length} questions
                   {savedSession.avgScore !== null && savedSession.avgScore >= 70
                     ? " — at or above the pass mark."
                     : savedSession.avgScore !== null
@@ -814,10 +844,11 @@ export default function MockInterview({
                       : "."}
                 </p>
                 <p className="text-muted small mb-3">
-                  Saved in this browser — that&apos;s session{" "}
-                  {sessionCount} of 3 toward your weakness analysis
+                  Saved in this browser — that&apos;s{" "}
+                  {Math.min(sessionCount, 3)} of 3 toward your weakness
+                  analysis
                   {sessionCount >= 3
-                    ? ". Your weakness analysis is ready on the home screen."
+                    ? `. Your weakness analysis is ready on the home screen (${sessionCount} finished in total).`
                     : "."}
                 </p>
                 <ul className="mb-3">

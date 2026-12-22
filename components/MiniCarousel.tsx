@@ -14,6 +14,8 @@ export default function MiniCarousel({
   index,
   onChange,
   title,
+  maxIndex,
+  gateHint,
   children,
 }: {
   label: string;
@@ -21,11 +23,19 @@ export default function MiniCarousel({
   index: number;
   onChange: (i: number) => void;
   title: string;
+  /** Highest step reachable right now (gated flows). Next, swipe,
+   * arrow keys and dots all clamp to this — a gated step cannot be
+   * reached by bypassing the flow's own Next button. */
+  maxIndex?: number;
+  /** Plain hint shown while a later step is still locked. */
+  gateHint?: string;
   children: React.ReactNode;
 }) {
   const touchXRef = useRef<number | null>(null);
-  const next = () => onChange(Math.min(index + 1, total - 1));
-  const prev = () => onChange(Math.max(index - 1, 0));
+  const max = Math.max(0, Math.min(maxIndex ?? total - 1, total - 1));
+  const go = (i: number) => onChange(Math.max(0, Math.min(i, max)));
+  const next = () => go(index + 1);
+  const prev = () => go(index - 1);
   function onTouchStart(e: React.TouchEvent) {
     touchXRef.current = e.touches[0].clientX;
   }
@@ -61,7 +71,9 @@ export default function MiniCarousel({
         <h2 className="h5 mb-0" data-testid="flow-title">
           {title}
         </h2>
-        <span className="small text-muted">Swipe, or use Next &rarr;</span>
+        <span className="small text-muted">
+          {max < total - 1 ? "Later steps unlock as you go" : "Swipe, or use Next \u2192"}
+        </span>
       </div>
       <div
         className="ipc-carousel"
@@ -94,8 +106,9 @@ export default function MiniCarousel({
               key={i}
               type="button"
               className={`ipc-dot ${i === index ? "active" : ""}`}
-              onClick={() => onChange(i)}
-              aria-label={`${label} \u2014 ${i + 1} of ${total}`}
+              onClick={() => go(i)}
+              disabled={i > max}
+              aria-label={`${label} \u2014 ${i + 1} of ${total}${i > max ? " (locked)" : ""}`}
               aria-current={i === index ? "true" : undefined}
               data-testid="flow-dot"
             />
@@ -105,13 +118,18 @@ export default function MiniCarousel({
           type="button"
           className="btn btn-primary"
           onClick={next}
-          disabled={index >= total - 1}
+          disabled={index >= max}
           aria-label="Next"
           data-testid="flow-next"
         >
           Next &rarr;
         </button>
       </div>
+      {gateHint && max < total - 1 && (
+        <p className="small text-muted mt-2 mb-0" role="note" data-testid="flow-gate-hint">
+          {gateHint}
+        </p>
+      )}
     </div>
   );
 }

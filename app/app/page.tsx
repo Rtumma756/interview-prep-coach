@@ -103,7 +103,7 @@ function refreshPlan(p: Plan): Plan {
 function ProgressRing({ value, total, size = 76 }: { value: number; total: number; size?: number }) {
   const r = 30;
   const c = 2 * Math.PI * r;
-  const pct = total === 0 ? 0 : value / total;
+  const pct = total === 0 ? 0 : Math.max(0, Math.min(1, value / total));
   return (
     <svg
       width={size}
@@ -435,7 +435,8 @@ function AreaBars({
             <div className="area-bar-head">
               <span className="area-bar-name">{a.cat}</span>
               <span className="area-bar-status">
-                {a.avg !== null ? `\u00b7 average ${a.avg}/100` : "\u00b7 not yet scored"}
+                {a.answered} of {a.total} answered
+                {a.avg !== null ? ` \u00b7 average ${a.avg}/100` : " \u00b7 not yet scored"}
               </span>
             </div>
             <div
@@ -915,9 +916,50 @@ export default function Home() {
       </nav>
 
       <main className="container py-4">
-        <div className="mb-4 no-print">
-          <StepFlow currentStep={currentStep} planOpen={!!openPlan} onJump={handleJump} />
-        </div>
+        <nav aria-label="Breadcrumb" className="no-print">
+          <ol className="breadcrumb mb-3">
+            <li className="breadcrumb-item">
+              <a href="/">Home</a>
+            </li>
+            {mockPlanId || jdOpen || openPlan ? (
+              <li className="breadcrumb-item">
+                <button
+                  type="button"
+                  className="btn btn-link p-0 align-baseline"
+                  onClick={() => {
+                    setMockPlanId(null);
+                    setJdOpen(false);
+                    setOpenPlanId(null);
+                  }}
+                >
+                  Interview Prep
+                </button>
+              </li>
+            ) : (
+              <li className="breadcrumb-item active" aria-current="page">
+                Interview Prep
+              </li>
+            )}
+            {(mockPlanId || jdOpen || openPlan) && (
+              <li className="breadcrumb-item active" aria-current="page">
+                {mockPlanId
+                  ? "Mock interview"
+                  : jdOpen
+                    ? "JD check"
+                    : view === "practice"
+                      ? `Practice \u2014 ${displayRole((openPlan as Plan).input)}`
+                      : section === "cheatsheet"
+                        ? `Cheat sheet \u2014 ${displayRole((openPlan as Plan).input)}`
+                        : `My plan \u2014 ${displayRole((openPlan as Plan).input)}`}
+              </li>
+            )}
+          </ol>
+        </nav>
+        {!mockPlanId && !jdOpen && (
+          <div className="mb-4 no-print">
+            <StepFlow currentStep={currentStep} planOpen={!!openPlan} onJump={handleJump} />
+          </div>
+        )}
 
         {mockPlanId && plans.find((p) => p.id === mockPlanId) ? (
           <MockInterview
@@ -1222,7 +1264,7 @@ export default function Home() {
                     {jdHistory.length > 0 && (
                       <p className="text-muted small mt-2 mb-0">
                         Latest: {jdHistory[0].jdTitle} —{" "}
-                        {jdHistory[0].matchPct}% match.
+                        {jdHistory[0].matchPct}% weighted skill match.
                       </p>
                     )}
                   </div>
@@ -1268,11 +1310,18 @@ export default function Home() {
               ) : (
                 <div className="row g-3">
                   {filteredPlans.map((p) => {
-                    const total = p.questions.length + (extras[p.id]?.length ?? 0);
-                    const scored = Object.values(answers[p.id] ?? {}).filter(
-                      (a) => a.score,
+                    // Base questions only — follow-ups in extras never
+                    // count toward the total (same denominator as the
+                    // readiness panel), so this card cannot disagree
+                    // with Practice or drop when a follow-up is added.
+                    const total = p.questions.length;
+                    const scored = p.questions.filter(
+                      (q) => answers[p.id]?.[q.id]?.score,
                     ).length;
-                    const done = (checks[p.id] ?? []).filter(Boolean).length;
+                    const done = Math.min(
+                      (checks[p.id] ?? []).filter(Boolean).length,
+                      p.timeline.length,
+                    );
                     return (
                       <div className="col-md-6 col-lg-4" key={p.id}>
                         <div className="card p-3 h-100">
@@ -1288,7 +1337,7 @@ export default function Home() {
                             {p.input.timing.toLowerCase()}
                           </p>
                           <p className="small mb-3">
-                            {scored} of {total} questions scored · {done} of{" "}
+                            {scored} of {total} base questions scored · {done} of{" "}
                             {p.timeline.length} sprint blocks done
                           </p>
                           <div className="d-flex gap-2 mt-auto">
@@ -1369,8 +1418,11 @@ interface PlanViewProps {
 
 function PlanView(props: PlanViewProps) {
   const { plan, section, setSection } = props;
-  const doneBlocks = (props.checks[plan.id] ?? []).filter(Boolean).length;
   const totalBlocks = plan.timeline.length;
+  const doneBlocks = Math.min(
+    (props.checks[plan.id] ?? []).filter(Boolean).length,
+    totalBlocks,
+  );
   // One block / pillar / drill at a time — each section is a carousel.
   const [sprintIdx, setSprintIdx] = useState(0);
   const [pillarIdx, setPillarIdx] = useState(0);
@@ -1815,7 +1867,8 @@ function QuestionCard(props: QuestionCardProps) {
           )}
         </span>
         <span className="text-muted small">
-          Question {props.index + 1} of {props.total}
+          Question {props.index + 1} of {props.total} in your practice
+          list{q.followUpFor ? " (follow-up \u2014 not counted in readiness)" : ""}
         </span>
       </div>
       <h2 className="section-title h4 mt-2">{q.text}</h2>
@@ -2069,7 +2122,9 @@ function PracticeView(props: PracticeViewProps) {
     plan.domain ?? detectDomain(plan.input.role, plan.input.focus)?.label ?? null;
   // Question mix across the seven angles — every angle is listed with its
   // count, so the candidate can see at a glance that all angles are covered.
-  const mix = aspectCounts(questions);
+  // Base questions only: the mix must sum to baseTotal, not grow
+  // when follow-ups are appended (they are retries, not new angles).
+  const mix = aspectCounts(plan.questions);
 
   // Step-by-step carousel is the default — one thing at a time.
   // "Full list" is still there for free-flow answering in any order.
@@ -2384,7 +2439,8 @@ function PracticeView(props: PracticeViewProps) {
         </div>
       </div>
       <p className="text-muted small mb-0 mt-2">
-        Question mix — {mix.map((m) => `${m.aspect} ${m.count}`).join(" · ")}
+        Question mix ({baseTotal} base questions; follow-ups not counted) —{" "}
+        {mix.map((m) => `${m.aspect} ${m.count}`).join(" · ")}
       </p>
       {!domainLabel && (
         <p className="text-muted small mb-0 mt-1">

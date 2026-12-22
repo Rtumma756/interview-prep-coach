@@ -127,7 +127,7 @@ export default function HeroPage() {
                       <div>
                         <p className="mb-0 fw-semibold">Readiness: Strong</p>
                         <p className="mb-0 text-muted small">
-                          6 of 9 questions scored
+                          8 of 9 base questions scored
                         </p>
                       </div>
                     </div>

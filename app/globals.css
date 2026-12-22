@@ -459,6 +459,13 @@ body {
 .ipc-dot.active {
   background: var(--ipc-primary);
 }
+.ipc-dot:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.breadcrumb {
+  flex-wrap: wrap;
+}
 
 /* Mobile: short screens, usable tap targets, no horizontal overflow. */
 /* ---- Dashboard quality benchmark (Dec 5, 2026) ----

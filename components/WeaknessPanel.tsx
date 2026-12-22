@@ -69,7 +69,7 @@ export default function WeaknessPanel({
       <h2 className="section-title h5 mb-1">Your weakness analysis</h2>
       <p className="text-muted small mb-3">
         From {analysis.sessionCount} mock sessions · {analysis.totalTurns}{" "}
-        spoken answers · overall average {analysis.overallAvg}/100
+        scored spoken answers (base + follow-up) · overall average {analysis.overallAvg}/100
         {trend !== null && (
           <>
             {" · "}

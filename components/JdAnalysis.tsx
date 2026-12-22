@@ -12,7 +12,7 @@
 // so plainly and asks for pasted text instead.
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import MiniCarousel from "./MiniCarousel";
 import {
   SAMPLE_JD,
@@ -82,6 +82,25 @@ export default function JdAnalysis({
 
   const latest = history[0] ?? null;
   const shown = result ?? latest;
+  // Gated steps: step 2 needs a job description (same 20-character
+  // minimum as the "Next: your resume" button); step 3 needs an
+  // analysis result (just run, or the latest saved check). The
+  // carousel Next/swipe/dots clamp to maxStep, so the gate cannot
+  // be bypassed.
+  const jdValid = jdText.trim().length >= 20;
+  const maxStep = shown ? 2 : jdValid ? 1 : 0;
+  const goToStep = (i: number) =>
+    setStep(Math.max(0, Math.min(i, maxStep)));
+  useEffect(() => {
+    if (step > maxStep) setStep(maxStep);
+  }, [step, maxStep]);
+  const gateHint =
+    maxStep === 0
+      ? "Paste the job description first (at least 20 characters) \u2014 then the resume step unlocks."
+      : maxStep === 1
+        ? "Add your resume and tap \u201cAnalyse the match\u201d \u2014 the match report unlocks once the analysis has run."
+        : undefined;
+  const stepNames = ["Job description", "Your resume", "Match report"];
   const titles = [
     `Job description \u2014 1 of 3`,
     `Your resume \u2014 2 of 3`,
@@ -90,10 +109,35 @@ export default function JdAnalysis({
 
   return (
     <div className="fade-in">
-      <button type="button" className="btn btn-link ps-0 no-print" onClick={onBack}>
-        ← Back
-      </button>
-      <MiniCarousel label="JD check" total={3} index={step} onChange={setStep} title={titles[step]}>
+      <nav aria-label="Breadcrumb" className="no-print">
+        <ol className="breadcrumb mb-2">
+          <li className="breadcrumb-item">
+            <a href="/">Home</a>
+          </li>
+          <li className="breadcrumb-item">
+            <button
+              type="button"
+              className="btn btn-link p-0 align-baseline"
+              onClick={onBack}
+            >
+              Interview Prep
+            </button>
+          </li>
+          <li className="breadcrumb-item">
+            <button
+              type="button"
+              className="btn btn-link p-0 align-baseline"
+              onClick={() => goToStep(0)}
+            >
+              JD check
+            </button>
+          </li>
+          <li className="breadcrumb-item active" aria-current="page">
+            {stepNames[step]} (step {step + 1} of 3)
+          </li>
+        </ol>
+      </nav>
+      <MiniCarousel label="JD check" total={3} index={step} onChange={goToStep} title={titles[step]} maxIndex={maxStep} gateHint={gateHint}>
         {step === 0 && (
           <div className="card p-4 fade-in">
             <div className="flow-hero mb-3" aria-hidden="true">
@@ -148,8 +192,8 @@ export default function JdAnalysis({
             <button
               type="button"
               className="btn btn-primary w-100 mt-3"
-              onClick={() => setStep(1)}
-              disabled={jdText.trim().length < 20}
+              onClick={() => goToStep(1)}
+              disabled={!jdValid}
             >
               Next: your resume →
             </button>
@@ -260,10 +304,25 @@ export default function JdAnalysis({
                   />
                 </div>
                 <p className="text-muted small">
-                  {shown.matched.length} of{" "}
-                  {shown.matched.length + shown.missing.length} skills the JD
-                  names appear in your resume, weighted by how often the JD
-                  mentions each one.
+                  {shown.matched.length + shown.missing.length === 0 ? (
+                    <>
+                      No recognised skills were found in the JD, so there is
+                      no skill count behind the percentage above.
+                    </>
+                  ) : (
+                    <>
+                      {shown.matched.length} of{" "}
+                      {shown.matched.length + shown.missing.length} recognised
+                      skills the JD names appear in your resume. The{" "}
+                      {shown.matchPct}% above is weighted by mentions:{" "}
+                      {shown.matched.reduce((s, k) => s + k.jdCount, 0)} of{" "}
+                      {[...shown.matched, ...shown.missing].reduce(
+                        (s, k) => s + k.jdCount,
+                        0,
+                      )}{" "}
+                      JD skill mentions are covered by your resume.
+                    </>
+                  )}
                   {shown.requiredYears !== null && (
                     <>
                       {" "}
@@ -364,7 +423,7 @@ export default function JdAnalysis({
                   {history.slice(1).map((h) => (
                     <li key={h.id} className="d-flex justify-content-between gap-2 mb-1">
                       <span>
-                        {h.jdTitle} — <strong>{h.matchPct}%</strong>
+                        {h.jdTitle} — <strong>{h.matchPct}% weighted match</strong>
                       </span>
                       <button
                         type="button"
