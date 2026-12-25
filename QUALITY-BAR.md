@@ -4,7 +4,7 @@ This file is the permanent record of what is good about Interview Prep
 Coach and must never be lost to a new fix. Every item is covered by the
 regression suite (`tests/regression-checklist.md` + `scripts/smoke-check.mjs`),
 and no fix or update ships unless the suite is green.
-Last updated: Dec 3, 2026.
+Last updated: Dec 25, 2026 (live-token hardening; see below).
 Live: https://interview-prep-coach-seven.vercel.app
 Repo: Rtumma756/interview-prep-coach (main)
 
@@ -171,3 +171,25 @@ Run it with: `npm run regression`
 - **Root `/` is a landing page** (W6 pattern in `~/workspace/design-templates/TEMPLATES.md`, AppDrop/Saasbright rhythm): sticky nav with one "Open app" CTA, hero headline "Walk into your interview ready." + one-line value + dual CTA ("Launch app" / "See how it works"), proof strip (12 archetypes · 9–10 questions · 0–100 scoring · $0), How it works in 3 steps, 6 short feature cards, a "Free — really free" note, closing CTA, minimal footer. Entrance animation (fade + slide, `hero-enter` in `app/globals.css`) disabled under `prefers-reduced-motion`.
 - **The app itself moved untouched to `/app`** (`app/app/page.tsx` — only import paths changed `../` → `../../`). No app screen, data, seed, or entry flow changed; the app's step count is unchanged (the 3-vs-4-steps question is open with the user — not decided here). Saved plans/answers in localStorage are unaffected (same origin, same keys).
 - **Deploy: git push to `main`** — repo is imported into Vercel (Hobby, no env vars); a push deploys `interview-prep-coach-seven.vercel.app`.
+
+## Live-token mint hardening (Dec 25, 2026)
+
+`POST /api/live-token` mints the short-lived Gemini Live token used by
+Genie Talk, voice mock interviews and voice answer capture. The app
+has no accounts (public Beta demo), so minting cannot require auth
+without breaking the demo; instead the route requires positive
+same-origin proof (matching Origin host or `Sec-Fetch-Site:
+same-origin` — a bare no-Origin POST now 403s, closing the Dec 22
+audit residual), a custom CSRF header (`x-voice-token-request: 1`,
+sent by both token clients), and enforces per-IP (10/min, 50/hr) and
+global per-instance (60/min, 300/hr) mint quotas. Quota excess is a
+429 that every caller already maps to the browser-voice fallback —
+Genie stays Talk-only, never a text fallback. Tokens are single-use,
+model/audio-locked, 15-minute expiry, 1-minute new-session window;
+responses are `Cache-Control: no-store`; the API key never reaches
+the browser. Residual, stated plainly: headers are spoofable by a
+non-browser client and quotas are per server instance, so a
+distributed attacker can exceed them in aggregate — a hard global
+cap needs a shared store or real auth. Proof:
+`npm run test:token-hardening` (stub upstream, fake key, no real
+mint). Real phone/mic voice remains a phone test, never claimed here.

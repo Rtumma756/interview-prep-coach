@@ -26,8 +26,14 @@ check("blob worklet still in live.ts (CSP blob: load-bearing)",
 const api = read("app/api/live-token/route.ts");
 check("CSRF Sec-Fetch-Site guard", api.includes("sec-fetch-site") && api.includes("cross-site"));
 check("CSRF Origin/Host guard", api.includes('headers.get("origin")') && api.includes("new URL(origin).host"));
-check("cross-site returns 403", api.includes("cross_site_forbidden") && api.includes("status: 403"));
-check("oversize Content-Length 413", api.includes("256 * 1024") && api.includes("status: 413"));
+check("cross-site returns 403", api.includes("cross_site_forbidden") && api.includes(", 403)"));
+// Dec 25, 2026 hardening tightened this: any declared body -> 413,
+// same-origin proof + CSRF header required, mint quotas added.
+// Full HTTP proof: scripts/token-hardening-check-2026-12-25.mjs.
+check("any declared body 413", api.includes("len > 0") && api.includes("413"));
+check("same-origin proof required", api.includes("same_origin_required"));
+check("CSRF header required", api.includes("x-voice-token-request"));
+check("mint quotas present", api.includes("IP_PER_MINUTE") && api.includes("GLOBAL_PER_MINUTE"));
 check("GET configured check intact", api.includes("configured: Boolean(process.env.GEMINI_API_KEY)"));
 
 check("Beta in layout title", read("app/layout.tsx").includes("Interview Prep Coach (Beta)"));

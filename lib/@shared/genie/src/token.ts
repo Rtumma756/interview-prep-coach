@@ -8,12 +8,20 @@ import type { LiveFetchTokenResult } from "./live";
 
 /** Mint a Live token from the app's token route (POST). Maps the
  * route's status to the engine's machine-readable failure kinds:
- * 503 → no-key, 429 → rate-limited, anything else → unavailable. */
+ * 503 → no-key, 429 → rate-limited, anything else → unavailable.
+ * The custom header is the route's CSRF defence (Dec 25, 2026
+ * hardening): a cross-site request cannot add it without a CORS
+ * preflight the route never grants. Keep it in sync with the route. */
 export async function fetchLiveToken(
   route = "/api/live-token",
 ): Promise<LiveFetchTokenResult> {
   try {
-    const res = await fetch(route, { method: "POST" });
+    const res = await fetch(route, {
+      method: "POST",
+      headers: { "x-voice-token-request": "1" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
     if (!res.ok) {
       if (res.status === 503) return { error: "no-key" };
       if (res.status === 429) return { error: "rate-limited" };
@@ -34,7 +42,7 @@ export async function checkLiveConfigured(
   route = "/api/live-token",
 ): Promise<boolean> {
   try {
-    const res = await fetch(route, { method: "GET" });
+    const res = await fetch(route, { method: "GET", cache: "no-store" });
     if (!res.ok) return false;
     const data = (await res.json()) as { configured?: unknown };
     return data?.configured === true;

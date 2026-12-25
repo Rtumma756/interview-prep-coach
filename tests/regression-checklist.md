@@ -23,6 +23,7 @@ phone check — run it after each fix or update, before shipping.
 | A11 | Benchmark: compact Genie FAB on phones | `app/globals.css` carries the benchmark block (icon-only 56 px FAB + footer clearance at ≤576 px) |
 | A12 | Hero front door at root | `app/page.tsx` is the landing page (Launch app → `/app`, How it works 3 steps, feature cards, Free note, closing CTA); `app/app/page.tsx` is the app itself, step count unchanged; `app/globals.css` has `hero-enter` animation + reduced-motion off-switch |
 | A13 | Live /app up | `GET https://interview-prep-coach-seven.vercel.app/app` returns 200 within 20 s |
+| A14 | Live-token mint hardening (Dec 25, 2026) | `npm run test:token-hardening` (separate from `npm run regression`): stub-upstream HTTP proof that bare/cross-site/no-CSRF-header POSTs 403 and mint nothing, legitimate same-origin mint still works, per-IP 10/min + global 60/min quotas 429 with Retry-After, token single-use/model/audio-locked/15-min, no-key 503 + upstream-429 fallback mapping intact, Talk-only invariant intact |
 
 ## Manual — live browser (after each fix)
 

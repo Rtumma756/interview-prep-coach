@@ -73,7 +73,15 @@ function fmtElapsed(totalSeconds: number): string {
 
 async function fetchLiveToken(): Promise<LiveFetchTokenResult> {
   try {
-    const res = await fetch("/api/live-token", { method: "POST" });
+    // Custom header = the token route's CSRF defence (Dec 25, 2026
+    // hardening); keep in sync with app/api/live-token/route.ts and
+    // the shared client in lib/@shared/genie/src/token.ts.
+    const res = await fetch("/api/live-token", {
+      method: "POST",
+      headers: { "x-voice-token-request": "1" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
     if (res.status === 503) return { error: "no-key" };
     if (res.status === 429) return { error: "rate-limited" };
     if (!res.ok) return { error: "unavailable" };
@@ -223,7 +231,7 @@ export default function LiveVoiceAnswer({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/live-token", { method: "GET" });
+        const res = await fetch("/api/live-token", { method: "GET", cache: "no-store" });
         const data: unknown = await res.json().catch(() => ({}));
         if (cancelled) return;
         const ok =
