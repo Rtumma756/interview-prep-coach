@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
-  resolveDataEnv, namespacedKey, currentDataEnv, storageKey, dataEnvBanner,
+  resolveDataEnv, namespacedKey, currentDataEnv, storageKey, dataEnvBanner, storageGet, storageSet, storageRemove,
 } from "../lib/data-env.mjs";
 
 const LEGACY_KEYS = ["ipc-plans-v1", "ipc-answers-v1", "ipc-extras-v1", "ipc-checks-v1", "ipc-theme", "ipc-mock-sessions-v1", "ipc-jd-v1", "ipc-genie-chat-v1"];
@@ -102,5 +102,29 @@ test("isolation: no direct localStorage access outside lib/data-env.mjs (app-own
     if (f.endsWith("app/layout.tsx")) src = src.replace("localStorage.getItem(k)", "");
     assert.ok(!/(window\.)?localStorage\.(getItem|setItem|removeItem|clear)\(/.test(src),
       `${f} must use storageGet/storageSet/storageRemove from lib/data-env.mjs`);
+  }
+});
+
+test("isolation: wrappers fail closed when ambiguous and rethrow quota errors", () => {
+  const calls = [];
+  globalThis.localStorage = {
+    getItem: (k) => { calls.push(["get", k]); return "v"; },
+    setItem: (k) => { calls.push(["set", k]); throw new Error("quota"); },
+    removeItem: (k) => { calls.push(["remove", k]); },
+  };
+  const prev = process.env.VERCEL_ENV;
+  try {
+    process.env.VERCEL_ENV = "staging"; // ambiguous in any NODE_ENV
+    assert.equal(storageGet(LEGACY_KEYS[0]), null);
+    assert.equal(storageSet(LEGACY_KEYS[0], "x"), false);
+    assert.equal(storageRemove(LEGACY_KEYS[0]), false);
+    assert.deepEqual(calls, []); // nothing touched
+    process.env.VERCEL_ENV = "preview";
+    assert.equal(storageGet(LEGACY_KEYS[0]), "v");
+    assert.throws(() => storageSet(LEGACY_KEYS[0], "x"), /quota/);
+    assert.deepEqual(calls[0], ["get", `${LEGACY_KEYS[0]}:preview`]);
+  } finally {
+    if (prev === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = prev;
+    delete globalThis.localStorage;
   }
 });
