@@ -15,6 +15,7 @@ import { MOCK_SESSIONS_KEY, type MockSession } from "../../lib/mock";
 import { JD_ANALYSES_KEY, type JdAnalysis as JdAnalysisResult } from "../../lib/jd";
 import { buildGenieContext } from "../../lib/genie";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "@shared/voice";
+import { storageGet, storageSet } from "../../lib/data-env.mjs";
 
 const PLANS_KEY = "ipc-plans-v1";
 const ANSWERS_KEY = "ipc-answers-v1";
@@ -51,7 +52,7 @@ const STEPS: { id: string; label: string; sections: Section[] }[] = [
 
 function load<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = storageGet(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -550,7 +551,7 @@ export default function Home() {
     setChecks(load(CHECKS_KEY, {}));
     setMockSessions(load<MockSession[]>(MOCK_SESSIONS_KEY, []));
     setJdHistory(load<JdAnalysisResult[]>(JD_ANALYSES_KEY, []));
-    const stored = localStorage.getItem(THEME_KEY);
+    const stored = storageGet(THEME_KEY);
     const isDark =
       stored === "dark" ||
       (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -560,22 +561,22 @@ export default function Home() {
 
   // Persist.
   useEffect(() => {
-    if (loaded) localStorage.setItem(PLANS_KEY, JSON.stringify(plans));
+    if (loaded) storageSet(PLANS_KEY, JSON.stringify(plans));
   }, [plans, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(ANSWERS_KEY, JSON.stringify(answers));
+    if (loaded) storageSet(ANSWERS_KEY, JSON.stringify(answers));
   }, [answers, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(EXTRAS_KEY, JSON.stringify(extras));
+    if (loaded) storageSet(EXTRAS_KEY, JSON.stringify(extras));
   }, [extras, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(CHECKS_KEY, JSON.stringify(checks));
+    if (loaded) storageSet(CHECKS_KEY, JSON.stringify(checks));
   }, [checks, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(MOCK_SESSIONS_KEY, JSON.stringify(mockSessions));
+    if (loaded) storageSet(MOCK_SESSIONS_KEY, JSON.stringify(mockSessions));
   }, [mockSessions, loaded]);
   useEffect(() => {
-    if (loaded) localStorage.setItem(JD_ANALYSES_KEY, JSON.stringify(jdHistory));
+    if (loaded) storageSet(JD_ANALYSES_KEY, JSON.stringify(jdHistory));
   }, [jdHistory, loaded]);
 
   // Drill countdown ticker.
@@ -646,7 +647,7 @@ export default function Home() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.setAttribute("data-bs-theme", next);
-    localStorage.setItem(THEME_KEY, next);
+    storageSet(THEME_KEY, next);
   }
 
   function handleGenerate(e: React.FormEvent) {

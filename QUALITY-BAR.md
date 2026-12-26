@@ -193,3 +193,15 @@ distributed attacker can exceed them in aggregate — a hard global
 cap needs a shared store or real auth. Proof:
 `npm run test:token-hardening` (stub upstream, fake key, no real
 mint). Real phone/mic voice remains a phone test, never claimed here.
+
+## Preview/production data isolation (Dec 26, 2026 — Preview/local only)
+- Plans, answers, extras, checks, mock sessions, JD analyses, theme and the
+  Genie legacy-chat purge go through `lib/data-env.mjs` wrappers, namespaced
+  by Vercel's injected `VERCEL_ENV` (baked as `NEXT_PUBLIC_DATA_ENV`; never
+  client input/hostname). Production keeps legacy `ipc-*` keys byte-for-byte
+  (no migration); Preview/Development use `<key>:preview` /
+  `<key>:development`; ambiguous env fails closed — nothing read/written/
+  removed, banner shown. The inline theme script reads only the namespaced
+  theme key (nothing when ambiguous). Genie stays Talk-only; no text fallback.
+- Gate: `npm run test:isolation`. Probes seeding legacy keys must run
+  against a `VERCEL_ENV=production` build or seed `:preview` keys.

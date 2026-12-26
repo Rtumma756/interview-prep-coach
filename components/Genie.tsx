@@ -5,6 +5,7 @@
 "use client";
 
 import { useRef } from "react";
+import { storageKey } from "../lib/data-env.mjs";
 import { Genie as SharedGenie } from "@shared/genie";
 import {
   GENIE_GREETING,
@@ -34,7 +35,7 @@ export default function Genie({ ctx }: { ctx: GenieContext }) {
         return executePrepSnapshot(ctxRef.current, args);
       }}
       answerQuestion={answerQuestion}
-      legacyStorageKeys={["ipc-genie-chat-v1"]}
+      legacyStorageKeys={(() => { const k = storageKey("ipc-genie-chat-v1"); return k ? [k] : []; })()}
     />
   );
 }
