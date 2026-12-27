@@ -1,0 +1,12 @@
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { filterPlans, filterMockSessions, filterJdAnalyses, asRecordMap } from "../lib/store-guard.mjs";
+const plan = { id: "p1", createdAt: "2026-12-26", input: { role: "PM" }, timeline: [], pillars: [], questions: [], drills: [], first30: [], tools: [] };
+assert.deepEqual(filterPlans([plan, { id: "x" }, null, "junk"]), [plan]);
+assert.deepEqual(filterPlans({}), []); assert.deepEqual(filterPlans(null), []);
+assert.equal(filterMockSessions([{ id: "m", createdAt: "t", turns: [], avgScore: null }, { id: "m2", createdAt: "t", turns: [], avgScore: NaN }]).length, 1);
+assert.equal(filterJdAnalyses([{ id: "j", createdAt: "t", matchPct: 50, matched: [], missing: [] }, { id: "j2" }]).length, 1);
+assert.deepEqual(asRecordMap([1, 2]), {}); assert.deepEqual(asRecordMap({ a: 1 }), { a: 1 });
+const page = readFileSync(new URL("../app/app/page.tsx", import.meta.url), "utf8");
+for (const fn of ["filterPlans", "filterMockSessions", "filterJdAnalyses", "asRecordMap"]) assert.match(page, new RegExp(fn));
+console.log("store-guard OK");

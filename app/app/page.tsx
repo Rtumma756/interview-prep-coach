@@ -16,6 +16,7 @@ import { JD_ANALYSES_KEY, type JdAnalysis as JdAnalysisResult } from "../../lib/
 import { buildGenieContext } from "../../lib/genie";
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from "@shared/voice";
 import { storageGet, storageSet } from "../../lib/data-env.mjs";
+import { asRecordMap, filterJdAnalyses, filterMockSessions, filterPlans } from "../../lib/store-guard.mjs";
 
 const PLANS_KEY = "ipc-plans-v1";
 const ANSWERS_KEY = "ipc-answers-v1";
@@ -545,12 +546,12 @@ export default function Home() {
   // Saved plans are refreshed on load so pre-fix plans get the derived
   // headline and stack tools (see planHeadline/planTools above).
   useEffect(() => {
-    setPlans(load<Plan[]>(PLANS_KEY, []).map(refreshPlan));
-    setAnswers(load(ANSWERS_KEY, {}));
-    setExtras(load(EXTRAS_KEY, {}));
-    setChecks(load(CHECKS_KEY, {}));
-    setMockSessions(load<MockSession[]>(MOCK_SESSIONS_KEY, []));
-    setJdHistory(load<JdAnalysisResult[]>(JD_ANALYSES_KEY, []));
+    setPlans(filterPlans<Plan>(load(PLANS_KEY, [])).map(refreshPlan));
+    setAnswers(asRecordMap<typeof answers>(load(ANSWERS_KEY, {})));
+    setExtras(asRecordMap<typeof extras>(load(EXTRAS_KEY, {})));
+    setChecks(asRecordMap<typeof checks>(load(CHECKS_KEY, {})));
+    setMockSessions(filterMockSessions<MockSession>(load(MOCK_SESSIONS_KEY, [])));
+    setJdHistory(filterJdAnalyses<JdAnalysisResult>(load(JD_ANALYSES_KEY, [])));
     const stored = storageGet(THEME_KEY);
     const isDark =
       stored === "dark" ||
