@@ -36,6 +36,13 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
+  // Dec 28, 2026: cross-origin isolation headers (noted missing Dec 27).
+  // No popup/OAuth/window.opener flow exists in this app (Genie Live is
+  // a same-origin page + wss: socket; AudioWorklet postMessage is
+  // same-origin), so COOP same-origin cannot sever a needed opener.
+  // connect-src deliberately NOT narrowed (needs Genie-origin UAT).
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
 ];
 
 const nextConfig: NextConfig = {

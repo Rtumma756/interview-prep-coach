@@ -20,6 +20,9 @@ for (const d of ["default-src 'self'", "script-src 'self' 'unsafe-inline' blob:"
   "img-src 'self' data: blob:", "style-src 'self' 'unsafe-inline'", "font-src 'self' data:",
   "base-uri 'self'", "form-action 'self'", "object-src 'none'", "frame-ancestors 'none'"])
   check(`CSP ${d}`, cfg.includes(d));
+// Dec 28, 2026: COOP/CORP same-origin (exact values, not just names).
+check("COOP same-origin", cfg.includes('{ key: "Cross-Origin-Opener-Policy", value: "same-origin" }'));
+check("CORP same-origin", cfg.includes('{ key: "Cross-Origin-Resource-Policy", value: "same-origin" }'));
 check("blob worklet still in live.ts (CSP blob: load-bearing)",
   read("lib/@shared/genie/src/live.ts").includes("URL.createObjectURL"));
 
