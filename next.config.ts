@@ -32,7 +32,13 @@ const CSP = [
 const securityHeaders = [
   { key: "Content-Security-Policy", value: CSP },
   // Microphone is required for voice answers / Genie Talk (self only).
-  { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=()" },
+  // Dec 28, 2026 Preview round 5: broad deny parity (Pilotfolio pattern);
+  // microphone=(self) preserved for voice answers / Genie Talk.
+  {
+    key: "Permissions-Policy",
+    value:
+      "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), midi=(), display-capture=()",
+  },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
