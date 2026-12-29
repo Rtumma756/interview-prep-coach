@@ -1117,13 +1117,31 @@ function unusedBankQuestion(
 
 // ---- Daily drill: deterministic per date, tuned to the latest plan ----
 
+/**
+ * Local calendar day-of-year (Jan 1 = 1). Computed from the local
+ * year/month/day via Date.UTC so DST transitions cannot shift it:
+ * dividing local elapsed milliseconds by 86400000 under-counts by one
+ * in the first hour after spring-forward (e.g. Mar 9 00:30 in Toronto
+ * read as day 67, same as Mar 8), repeating yesterday's drill.
+ */
 export function dayOfYear(d: Date): number {
-  const start = new Date(d.getFullYear(), 0, 0);
-  return Math.floor((d.getTime() - start.getTime()) / 86400000);
+  const start = Date.UTC(d.getFullYear(), 0, 0);
+  const day = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day - start) / 86400000);
+}
+
+/**
+ * Local YYYY-MM-DD for a date. `toISOString().slice(0, 10)` is the UTC
+ * date, which flips to tomorrow in the evening in western timezones
+ * (19:00 EST) while the drill itself is still today's.
+ */
+export function localDateKey(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function buildDailyDrill(latestPlan: Plan | null, today = new Date()): DailyDrill {
-  const date = today.toISOString().slice(0, 10);
+  const date = localDateKey(today);
   const doy = dayOfYear(today);
   if (!latestPlan) {
     const genericTips = [
