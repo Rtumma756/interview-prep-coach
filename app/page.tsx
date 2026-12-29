@@ -87,7 +87,7 @@ export default function HeroPage() {
         </div>
       </header>
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {/* Hero — headline + one-line value + dual CTA, above the fold */}
         <section className="hero-main">
           <div className="container py-5">

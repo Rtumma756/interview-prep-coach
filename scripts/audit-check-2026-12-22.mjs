@@ -50,5 +50,21 @@ check("44px touch targets", css.includes("min-height: 44px"));
 check("Genie Talk-only invariant intact",
   read("lib/genie.ts").includes("never offer help by text or typing"));
 
+// Dec 28, 2026 a11y/error slice: skip link is first in body, every main
+// (landing, app loading, app, 404, error) is its focusable target, and
+// the recovery screens keep the Beta label + a way back in.
+check("skip link first focusable in layout body",
+  /<body>\s*\{\/\*[\s\S]*?\*\/\}\s*<a className="skip-link" href="#main-content">Skip to main content<\/a>/.test(read("app/layout.tsx")));
+check("skip-link CSS hidden-until-focus, viewport-capped",
+  css.includes(".skip-link:focus") && css.includes("max-width: calc(100vw - 1.5rem)") && css.includes("clip-path: inset(50%)"));
+for (const p of ["app/page.tsx", "app/not-found.tsx", "app/error.tsx"])
+  check(`main-content target in ${p}`, read(p).includes('<main id="main-content" tabIndex={-1}'));
+check("main-content target in both app mains (loading + loaded)",
+  (read("app/app/page.tsx").match(/<main id="main-content" tabIndex=\{-1\}/g) || []).length === 2);
+check("404 keeps Beta + recovery links",
+  read("app/not-found.tsx").includes(">Beta</span>") && read("app/not-found.tsx").includes('href="/app"'));
+check("error screen keeps Beta + reset recovery",
+  read("app/error.tsx").includes(">Beta</span>") && read("app/error.tsx").includes("reset()") && read("app/error.tsx").includes('role="alert"'));
+
 console.log(`\nAUDIT CHECK: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

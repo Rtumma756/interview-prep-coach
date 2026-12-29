@@ -114,6 +114,39 @@ a {
   border-radius: 4px;
 }
 
+/* Skip link (Dec 28, 2026): hidden until keyboard focus, then a fixed
+   pill capped to the viewport so it can never overflow at 390px.
+   Theme tokens keep contrast in light and dark. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link:focus {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1080;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 1.5rem);
+  padding: 0.625rem 1rem;
+  clip-path: none;
+  background: var(--ipc-surface);
+  color: var(--ipc-text);
+  border: 2px solid var(--ipc-primary);
+  border-radius: 0.5rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+/* The skip target itself is not interactive; don't ring the whole page. */
+#main-content:focus {
+  outline: none;
+}
+
 .card {
   background: var(--ipc-surface);
   border: 1px solid var(--ipc-border);

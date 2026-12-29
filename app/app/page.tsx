@@ -869,7 +869,7 @@ export default function Home() {
 
   if (!loaded) {
     return (
-      <main className="container py-5">
+      <main id="main-content" tabIndex={-1} className="container py-5">
         <p className="text-muted">Loading your prep coach…</p>
       </main>
     );
@@ -923,7 +923,7 @@ export default function Home() {
         </div>
       </nav>
 
-      <main className="container py-4">
+      <main id="main-content" tabIndex={-1} className="container py-4">
         {/* JD check renders its own detailed breadcrumb; rendering this
             one too stacked two breadcrumb bars (duplicate). */}
         {!jdOpen && (

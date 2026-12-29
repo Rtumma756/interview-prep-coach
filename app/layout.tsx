@@ -22,6 +22,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
+        {/* A11y (Dec 28, 2026): first focusable element on every route,
+            so keyboard/screen-reader users can bypass the banner + nav.
+            Visually hidden until focused (.skip-link in globals.css). */}
+        <a className="skip-link" href="#main-content">Skip to main content</a>
         <DataEnvBanner demoLabel="Beta demo data only — plans and answers saved here stay in this browser" />
         {children}
       </body>
